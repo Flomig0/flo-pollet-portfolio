@@ -392,7 +392,7 @@
         const maxB = Math.max(...all.map((a) => a[1] + a[3] / 2));
         // on a short or narrow window the prints would sit too close together to be seen one by one,
         // so the vertical gaps between them open up until the collage is about a screen tall
-        const ky = Math.min(1.5, Math.max(1, vh / ((maxB - minT) * f)));
+        const ky = Math.min(1.25, Math.max(1, vh / ((maxB - minT) * f)));
         const Yr = (cy) => (cy - P.textBottom) * ky * f; // centre of a print, relative to the end of the bio text
         const yTop = Math.min(...all.map((a) => Yr(a[1]) - (a[3] * f) / 2)) - 40; // stage top, same reference
         const Y = (cy) => Yr(cy) - yTop; // centre of a print, inside the stage
@@ -402,21 +402,21 @@
         stage.style.marginTop = Math.round(textBottom + yTop - absTop()) + "px";
 
         // 2. when each print lands (in scroll px from the stage top): one after another, never together
-        const win = 0.5 * vh;
-        const gap = 0.14 * vh;
+        const win = 0.4 * vh;
+        const gap = 0.1 * vh;
         const order = P.items.map((_, i) => i).sort((a, b) => P.items[a][1] - P.items[b][1]);
         const plan = new Array(P.items.length);
         let prevS = -Infinity;
         order.forEach((idx, rank) => {
-          const S = Math.max(Y(P.items[idx][1]) - 0.98 * vh, prevS + gap);
+          const S = Math.max(Y(P.items[idx][1]) - 1.0 * vh, prevS + gap);
           plan[idx] = { S, E: S + win, rank };
           prevS = S;
         });
         const yr = Y(P.reel[1]);
-        const rS = Math.max(yr - 0.98 * vh, prevS + gap);
+        const rS = Math.max(yr - 1.0 * vh, prevS + gap);
         const rE = rS + win;
         const X0 = Math.max(rE, yr - 0.5 * vh) + 0.1 * vh; // the reel opens up after a beat
-        const X1 = X0 + 0.95 * vh;
+        const X1 = X0 + 0.8 * vh;
         const Yn = X1 + 0.5 * vh; // where the full showreel frame sits
         const reelH = reel ? reel.offsetHeight : 0;
         const H = Math.round(Yn + reelH / 2 + 0.1 * vh);
@@ -452,17 +452,18 @@
               invalidateOnRefresh: true,
             },
           });
-          // lands from the right, rolled up and tilted in depth, then settles into a gently bent print
+          // no travel: the print appears in place, tilted and rolled up (right to left), and flattens onto the page
+          tl.fromTo(card, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, ease: "none" }, 0);
           tl.fromTo(
             card,
-            { x: rx + vw * 0.55, y: ry + vh * 0.1, rotation: rot + 24, scale: 0.8, scaleY: 1.3, autoAlpha: 0 },
-            { x: rx, y: ry, rotation: rot, scale: 1, scaleY: 1, autoAlpha: 1, ease: "power3.out", duration: 1 },
+            { x: rx + vw * 0.012, y: ry, rotation: rot + 9, scale: 0.98 },
+            { x: rx, y: ry, rotation: rot, scale: 1, ease: "power2.out", duration: 1 },
             0
           );
           tl.fromTo(
             states[n],
-            { bend: 0.85, rx: 0.5, ry: 0.5 * dir },
-            { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power2.out", duration: 1 },
+            { bend: 1.25, rx: 0.3, ry: 0.55 },
+            { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power1.out", duration: 1 },
             0
           );
           built.push(tl);
@@ -480,6 +481,9 @@
           const ry = yr - Yn;
           reel.style.top = Yn + "px";
           gsap.set(reel, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true, zIndex: 20 });
+          const reelRoot = reel.querySelector("[data-showreel]");
+          let showing = false;
+          if (reelRoot) reelRoot.dataset.gate = "closed";
           const total = X1 - rS;
           const a = (rE - rS) / total;
           const b = (X0 - rS) / total;
@@ -491,12 +495,24 @@
               end: () => absTop() + X1,
               scrub: 0.5,
               invalidateOnRefresh: true,
+              onUpdate: (self) => {
+                // the video only plays once the reel has opened up into the showreel frame
+                const open = self.progress >= b + (1 - b) * (showing ? 0.7 : 0.9);
+                if (open !== showing) {
+                  showing = open;
+                  if (reelRoot) {
+                    reelRoot.dataset.gate = open ? "open" : "closed";
+                    reelRoot.dispatchEvent(new Event("showreelgate"));
+                  }
+                }
+              },
             },
           });
+          tl.fromTo(reel, { autoAlpha: 0 }, { autoAlpha: 1, duration: a * 0.1, ease: "none" }, 0);
           tl.fromTo(
             reel,
-            { x: rx + vw * 0.55, y: ry + vh * 0.1, rotation: rot + 24, scale: ss * 0.8, scaleY: 1.3, autoAlpha: 0, clipPath: cardClip },
-            { x: rx, y: ry, rotation: rot, scale: ss, scaleY: 1, autoAlpha: 1, clipPath: cardClip, ease: "power3.out", duration: a },
+            { x: rx + vw * 0.012, y: ry, rotation: rot + 9, scale: ss * 0.98, scaleY: 1, clipPath: cardClip },
+            { x: rx, y: ry, rotation: rot, scale: ss, scaleY: 1, clipPath: cardClip, ease: "power2.out", duration: a },
             0
           );
           tl.fromTo(

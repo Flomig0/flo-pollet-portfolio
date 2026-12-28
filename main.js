@@ -1966,6 +1966,9 @@ function initShowreel() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let userPaused = reduced.matches; // reduced motion = start paused
     let inView = false;
+    // inside the collage the video waits until the reel has opened up (home-v2.js sets data-gate)
+    const gated = !!root.closest("[data-v2-reel]");
+    const gateOpen = () => !gated || root.dataset.gate === "open";
 
     video.muted = true;
 
@@ -1987,13 +1990,14 @@ function initShowreel() {
 
       video.src = src;
       video.load();
-      if (inView && !userPaused) video.play().catch(() => {});
+      if (inView && gateOpen() && !userPaused) video.play().catch(() => {});
     };
 
     const sync = () => {
-      if (inView && !userPaused) video.play().catch(() => {});
+      if (inView && gateOpen() && !userPaused) video.play().catch(() => {});
       else video.pause();
     };
+    root.addEventListener("showreelgate", sync);
 
     video.addEventListener("play", setState);
     video.addEventListener("pause", setState);
