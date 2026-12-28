@@ -507,3 +507,6 @@ video[data-media-video] {
 /* Home V2: taller carousel stage */
 [data-glass-intro]{height:min(64vh,46rem)!important}
 [data-v2-bio] [data-v2-line]{will-change:transform}
+
+/* paper WebGL: the DOM cards only drive layout, the canvas draws the prints */
+.v2-gl [data-v2-card]{visibility:hidden!important}
