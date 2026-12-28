@@ -643,7 +643,7 @@
                 w: lerp(w, reelW, x2),
                 h: lerp(h, reelH, x2),
                 y: y,
-                bend: Math.max(bendAt(vh / 2 + y), 0.45 * Math.sin(Math.PI * x2)),
+                bend: Math.max(bendAt(vh / 2 + y), 0.3 * Math.sin(Math.PI * x2)),
                 rip: Math.sin(Math.PI * x2),
                 mix: mixv * mixv * (3 - 2 * mixv),
                 op: pa > win[k][0] ? 1 : 0,
