@@ -64,13 +64,17 @@
       "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
       ".v2-logo{color:inherit;pointer-events:none}" +
       ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
-      ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}";
+      ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}" +
+      // phone mockups (375): title 36px and 24px above the carousel like Home V1, logo 32px above the title, bio text starts ~80px under the carousel
+      "@media (max-width:767px){.v2-hero [data-v2-title]{font-size:36px}.v2-hero .v2-header-container{padding-bottom:24px}.v2-hero .v2-logo--small{height:62px;margin-bottom:32px}.v2-hero .home-bio_container{padding-top:80px}}";
     document.head.appendChild(css);
 
     const setFinal = () => {
       const vh = window.innerHeight;
-      const minH = window.innerWidth >= 768 ? 340 : 492;
-      root.style.setProperty("--v2-car-final", Math.max(minH, Math.round(vh * 0.44)) + "px");
+      const minH = 340;
+      // phone: the carousel takes about half the screen (card 83% of the width), like the mockup; desktop 44%
+      const share = window.innerWidth >= 768 ? 0.44 : 0.486;
+      root.style.setProperty("--v2-car-final", Math.max(minH, Math.round(vh * share)) + "px");
     };
     setFinal();
     let rt;
@@ -684,9 +688,10 @@
         stage.style.height = vh + "px";
 
         // --- same-size portrait prints, centred; each newer one sits 8px lower than the one before, so a thin edge of the older one shows above it
-        const w = mobile ? Math.min(vw * 0.72, 300) : Math.min(vw * 0.26, 390);
-        const h = w * 1.25;
-        const GAP = 8;
+        // phone mockup: prints about 60% of the width, a little less tall, 10px apart
+        const w = mobile ? Math.min(vw * 0.605, 300) : Math.min(vw * 0.26, 390);
+        const h = w * (mobile ? 1.18 : 1.25);
+        const GAP = mobile ? 10 : 8;
         // the final showreel frame keeps the section's side padding (.section-large: 1.25rem, 1rem on tablet, 0.9375rem on phones) on every side
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
         const padPx = rem * (vw <= 479 ? 0.9375 : vw <= 991 ? 1 : 1.25);
