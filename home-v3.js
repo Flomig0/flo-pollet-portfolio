@@ -275,7 +275,7 @@
   // and a soft ripple + bend while it opens.
   const REEL_VERT = `
     uniform vec2 uSize;
-    uniform float uBend, uRip, uTime;
+    uniform float uBend, uRip, uTime, uProg;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
@@ -286,8 +286,13 @@
       p.x *= 1.0 + wb * uBend * 0.55;
       p.z += wb * uBend * uSize.x * 0.95;
       p.y -= wb * uBend * uSize.y * 0.12;
-      // ripple: a soft wave travelling up the sheet while it opens
-      p.z += uRip * uSize.y * 0.035 * sin(v * 11.0 - uTime * 7.0) * (0.35 + 0.65 * sin(3.14159 * v));
+      // ripple: one wide, mostly horizontal wave front that sweeps down the sheet while it opens:
+      // at the start the disturbance sits at the top edge, at the end it has reached the bottom edge.
+      // The phase is tied to the sheet's progress (no clock), and a slow sideways wobble keeps the crests from being ruler-straight.
+      float d = v - (1.0 - uProg);
+      float env = exp(-d * d / (2.0 * 0.2 * 0.2));
+      float wob = 0.55 * sin(q.x * 4.2 + v * 2.6) + 0.25 * sin(q.x * 9.0 - v * 5.0);
+      p.z += uRip * uSize.y * 0.05 * env * sin(d * 9.0 + wob);
       return p;
     }
 
@@ -425,6 +430,7 @@
           uBend: { value: 0 },
           uRip: { value: 0 },
           uTime: { value: 0 },
+          uProg: { value: 0 },
           uDisp: { value: 0 },
           uRadius: { value: cornerPx() },
           uPar: { value: new THREE.Vector2(1, 0) },
@@ -436,7 +442,7 @@
       rmesh.frustumCulled = false; // the plane is 1x1 until the shader sizes it, so three.js would cull it as soon as its centre leaves the screen
       rmesh.visible = false;
       scene.add(rmesh);
-      const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, mix: 0, op: 0 };
+      const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, prog: 0, mix: 0, op: 0 };
       let texA = null;
       let texB = null;
       let vtex = null;
@@ -493,6 +499,7 @@
           u.uBend.value = Math.max(0, st.bend);
           u.uRip.value = st.rip;
           u.uTime.value = time;
+          u.uProg.value = st.prog;
           u.uDisp.value = Math.min(0.5, st.bend * 0.5 + st.rip * 0.35);
           // z = 0: any distance toward the camera magnifies the sheet around the screen centre, which pushed the full frame through its padding and its top edge up over the print above
           rmesh.position.set(0, -st.y, 0);
@@ -841,6 +848,7 @@
                 y: y,
                 bend: Math.max(bendAt(vh / 2 + y), 0.3 * Math.sin(Math.PI * x2)),
                 rip: Math.sin(Math.PI * x2),
+                prog: x2,
                 mix: mixv * mixv * (3 - 2 * mixv),
                 op: onR ? 1 : 0,
               });
