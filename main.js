@@ -1277,7 +1277,8 @@ async function initLiquidGlassCarousel() {
       const waited = now - introBorn;
       const heroReady = !!sources[0].tex;
       const allReady = sources.every((s) => s.tex);
-      if (!(allReady || (heroReady && waited > 2500) || waited > 6000)) return;
+      // the landing needs every picture ready, otherwise cards pop in grey in random order
+      if (!(allReady || (growMode ? waited > 9000 : (heroReady && waited > 2500) || waited > 6000))) return;
       introStarted = true;
       const delay = parseFloat(wrapper.getAttribute("data-glass-intro-delay")) || 0.2;
       gsap.to(introState, {
@@ -1447,8 +1448,9 @@ async function initLiquidGlassCarousel() {
 
         if (gl) {
           // landing: a strip of small cards rises from the bottom edge, then every card grows up out of it
-          const rank = Math.min(Math.abs(centerX) / Math.max(1, slotWidth(i)), 8);
-          const delay = 0.03 * Math.pow(rank, 1.25); // the further from the centre, the later (and increasingly so)
+          const rank = Math.min(Math.abs(centerX) / Math.max(1, slotWidth(i)), 8); // for the growth stagger
+          const dist = Math.min(1.5, Math.abs(centerX * STRIP) / (W / 2)); // distance from the centre on the strip, 1 = screen edge
+          const delay = 0.2 * Math.pow(dist, 1.2); // the further from the centre, the later
           const local = clamp01((introState.p - 0.015 - delay) / 0.2);
           const eR = easeOutExpo(local);
           const gi = easeInOutQuart(clamp01((gl.gRaw - rank * 0.025) / 0.8));
