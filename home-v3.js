@@ -1043,10 +1043,11 @@
       #include <colorspace_fragment>
     }
   `;
-  function initProjectsGL() {
-    if (typeof THREE === "undefined") return;
+  async function initProjectsGL() {
     if (!window.matchMedia("(hover: hover) and (min-width: 768px)").matches) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!document.querySelector("[data-projects-b] [data-gl-card]")) return;
+    const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
     const loader = new THREE.TextureLoader();
     document.querySelectorAll("[data-projects-b] [data-gl-card]").forEach((card) => {
       const cont = card.querySelector(".home-project_project-1_image-container");
