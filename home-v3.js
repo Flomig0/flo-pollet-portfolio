@@ -290,9 +290,9 @@
       // at the start the disturbance sits at the top edge, at the end it has reached the bottom edge.
       // The phase is tied to the sheet's progress (no clock), and a slow sideways wobble keeps the crests from being ruler-straight.
       float d = v - (1.0 - uProg);
-      float env = exp(-d * d / (2.0 * 0.2 * 0.2));
+      float env = exp(-d * d / (2.0 * 0.34 * 0.34));
       float wob = 0.55 * sin(q.x * 4.2 + v * 2.6) + 0.25 * sin(q.x * 9.0 - v * 5.0);
-      p.z += uRip * uSize.y * 0.05 * env * sin(d * 9.0 + wob);
+      p.z += uRip * uSize.y * 0.1 * env * sin(d * 6.0 + wob);
       return p;
     }
 
@@ -500,7 +500,7 @@
           u.uRip.value = st.rip;
           u.uTime.value = time;
           u.uProg.value = st.prog;
-          u.uDisp.value = Math.min(0.5, st.bend * 0.5 + st.rip * 0.35);
+          u.uDisp.value = Math.min(0.6, st.bend * 0.5 + st.rip * 0.5);
           // z = 0: any distance toward the camera magnifies the sheet around the screen centre, which pushed the full frame through its padding and its top edge up over the print above
           rmesh.position.set(0, -st.y, 0);
         },
@@ -976,31 +976,174 @@
   // resting at 50/50, heavily smoothed. Same behaviour here.
   function initProjectWidths() {
     if (!window.matchMedia("(hover: hover)").matches) return;
-    const row = document.querySelector(".home-projects_container .home-projects, .home-projects");
-    if (!row) return;
-    const c1 = row.querySelector(".home-projects_project-1");
-    const c2 = row.querySelector(".home-projects_project-2");
-    if (!c1 || !c2) return;
-    let target = 50;
-    let cur = 50;
-    let on = false;
-    const sideBySide = () => Math.abs(c1.getBoundingClientRect().top - c2.getBoundingClientRect().top) < 4;
-    row.addEventListener("mousemove", (e) => {
-      if (!sideBySide()) return;
-      const r = row.getBoundingClientRect();
-      target = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
-      on = true;
+    document.querySelectorAll("section.home-projects").forEach((row) => {
+      const c1 = row.querySelector(".home-projects_project-1");
+      const c2 = row.querySelector(".home-projects_project-2");
+      if (!c1 || !c2) return;
+      let target = 50;
+      let cur = 50;
+      let on = false;
+      const sideBySide = () => Math.abs(c1.getBoundingClientRect().top - c2.getBoundingClientRect().top) < 4;
+      row.addEventListener("mousemove", (e) => {
+        if (!sideBySide()) return;
+        const r = row.getBoundingClientRect();
+        target = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+        on = true;
+      });
+      row.addEventListener("mouseleave", () => { target = 50; });
+      gsap.ticker.add((t, dt) => {
+        if (!on) return;
+        const k = 1 - Math.pow(0.93, (dt || 16.7) / 16.7); // smoothing 93 as in the original
+        cur += (target - cur) * k;
+        if (!sideBySide()) { c1.style.width = ""; c2.style.width = ""; on = false; return; }
+        const w1 = 60 - cur * 0.2; // mouse 0% -> 60 / 40, mouse 100% -> 40 / 60
+        c1.style.width = w1 + "%";
+        c2.style.width = 100 - w1 + "%";
+        if (Math.abs(target - cur) < 0.01 && target === 50) { c1.style.width = "50%"; c2.style.width = "50%"; on = false; cur = 50; }
+      });
     });
-    row.addEventListener("mouseleave", () => { target = 50; });
-    gsap.ticker.add((t, dt) => {
-      if (!on) return;
-      const k = 1 - Math.pow(0.93, (dt || 16.7) / 16.7); // smoothing 93 as in the original
-      cur += (target - cur) * k;
-      if (!sideBySide()) { c1.style.width = ""; c2.style.width = ""; on = false; return; }
-      const w1 = 60 - cur * 0.2; // mouse 0% -> 60 / 40, mouse 100% -> 40 / 60
-      c1.style.width = w1 + "%";
-      c2.style.width = 100 - w1 + "%";
-      if (Math.abs(target - cur) < 0.01 && target === 50) { c1.style.width = "50%"; c2.style.width = "50%"; on = false; cur = 50; }
+  }
+
+  // Latest projects, version B. Each card picture is redrawn in WebGL while the cursor is over it, and looks exactly like
+  // the normal picture when nothing happens (it reads the DOM image's live rectangle, so parallax and the hover zoom carry over).
+  // The cursor presses a soft lens into the picture, the picture is dragged a little behind the cursor and settles when it stops,
+  // and slow rings travel out from the cursor. Nothing else on the card changes.
+  const GL_HOVER_VERT = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy * 2.0, 0.0, 1.0);
+    }
+  `;
+  const GL_HOVER_FRAG = `
+    uniform sampler2D uTex;
+    uniform vec2 uRes, uMouse, uPull;
+    uniform vec4 uRect;      // the DOM image inside the card: left, top, width, height (px, top-down)
+    uniform float uTexA, uAmt, uTime, uMove;
+    varying vec2 vUv;
+    void main() {
+      vec2 px = vec2(vUv.x * uRes.x, (1.0 - vUv.y) * uRes.y);
+      vec2 d = px - uMouse;
+      float r = length(d);
+      float sig = 0.3 * min(uRes.x, uRes.y);
+      float fall = exp(-r * r / (2.0 * sig * sig));
+      vec2 dir = d / max(r, 1.0);
+      vec2 s = px;
+      s -= d * fall * 0.2 * uAmt;                                       // lens: the picture swells under the cursor
+      s -= uPull * fall * 0.6 * uAmt;                                   // dragged behind the cursor, settles when it stops
+      s += dir * sin(r * 0.03 - uTime * 2.4) * fall * (3.0 + 9.0 * uMove) * uAmt; // slow rings, stronger when the cursor moves
+      vec2 uv = (s - uRect.xy) / uRect.zw;
+      float ca = uRect.z / uRect.w;
+      float tv;
+      float tu;
+      if (uTexA > ca) { tu = (uv.x - 0.5) * (ca / uTexA) + 0.5; tv = uv.y; }
+      else { tu = uv.x; tv = uv.y * (uTexA / ca); }                       // object-fit: cover, object-position: 50% 0%
+      vec3 col = texture2D(uTex, vec2(tu, 1.0 - tv)).rgb;
+      gl_FragColor = vec4(col, 1.0);
+      #include <colorspace_fragment>
+    }
+  `;
+  function initProjectsGL() {
+    if (typeof THREE === "undefined") return;
+    if (!window.matchMedia("(hover: hover) and (min-width: 768px)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const loader = new THREE.TextureLoader();
+    document.querySelectorAll("[data-projects-b] [data-gl-card]").forEach((card) => {
+      const cont = card.querySelector(".home-project_project-1_image-container");
+      const imgs = [...card.querySelectorAll("img.image-parallax")];
+      const icon = card.querySelector(".home-projects_button-icon");
+      if (!cont || !imgs.length) return;
+      if (icon) icon.style.zIndex = "3";
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none", zIndex: "1", opacity: "0" });
+      cont.appendChild(canvas);
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "low-power" });
+      } catch (e) { canvas.remove(); return; }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: GL_HOVER_VERT,
+        fragmentShader: GL_HOVER_FRAG,
+        depthTest: false,
+        uniforms: {
+          uTex: { value: null },
+          uRes: { value: new THREE.Vector2(1, 1) },
+          uMouse: { value: new THREE.Vector2(-1000, -1000) },
+          uPull: { value: new THREE.Vector2(0, 0) },
+          uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+          uTexA: { value: 1 },
+          uAmt: { value: 0 },
+          uTime: { value: 0 },
+          uMove: { value: 0 },
+        },
+      });
+      const scene = new THREE.Scene();
+      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat));
+      const cam = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, 1);
+      const u = mat.uniforms;
+      let loading = false;
+      const ensureTex = () => {
+        if (u.uTex.value || loading) return;
+        const img = imgs.find((i) => getComputedStyle(i).display !== "none") || imgs[imgs.length - 1];
+        const src = img.currentSrc || img.src;
+        if (!src) return;
+        loading = true;
+        loader.load(src, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          u.uTex.value = tex;
+          u.uTexA.value = tex.image.width / tex.image.height;
+        }, undefined, () => { loading = false; });
+      };
+      let hovering = false;
+      let shown = false;
+      let amt = 0;
+      const target = { x: -1000, y: -1000 };
+      const smooth = { x: -1000, y: -1000 };
+      const setShown = (on) => {
+        if (shown === on) return;
+        shown = on;
+        canvas.style.opacity = on ? "1" : "0";
+        imgs.forEach((i) => { i.style.opacity = on ? "0" : ""; });
+      };
+      card.addEventListener("mouseenter", (e) => {
+        ensureTex();
+        const r = cont.getBoundingClientRect();
+        target.x = smooth.x = e.clientX - r.left;
+        target.y = smooth.y = e.clientY - r.top;
+        hovering = true;
+      });
+      card.addEventListener("mousemove", (e) => {
+        const r = cont.getBoundingClientRect();
+        target.x = e.clientX - r.left;
+        target.y = e.clientY - r.top;
+      });
+      card.addEventListener("mouseleave", () => { hovering = false; });
+      gsap.ticker.add((t, dt) => {
+        const k = Math.min(3, (dt || 16.7) / 16.7);
+        amt += ((hovering ? 1 : 0) - amt) * (1 - Math.pow(hovering ? 0.9 : 0.93, k));
+        if (!hovering && amt < 0.003) { amt = 0; setShown(false); return; }
+        if (!u.uTex.value) return; // picture still loading: show the plain DOM image meanwhile
+        const cr = cont.getBoundingClientRect();
+        const w = Math.max(1, cr.width);
+        const h = Math.max(1, cr.height);
+        const ir = imgs.find((i) => getComputedStyle(i).display !== "none").getBoundingClientRect();
+        smooth.x += (target.x - smooth.x) * (1 - Math.pow(0.86, k));
+        smooth.y += (target.y - smooth.y) * (1 - Math.pow(0.86, k));
+        const px = Math.max(-45, Math.min(45, target.x - smooth.x));
+        const py = Math.max(-45, Math.min(45, target.y - smooth.y));
+        u.uPull.value.set(px, py);
+        u.uMove.value += (Math.min(1, Math.hypot(px, py) / 30) - u.uMove.value) * 0.1;
+        renderer.setSize(w, h, false);
+        u.uRes.value.set(w, h);
+        u.uMouse.value.set(smooth.x, smooth.y);
+        u.uRect.value.set(ir.left - cr.left, ir.top - cr.top, ir.width, ir.height);
+        u.uAmt.value = amt;
+        u.uTime.value = t;
+        renderer.render(scene, cam);
+        setShown(true);
+      });
     });
   }
 
@@ -1054,6 +1197,7 @@
     try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
     try { initClosing(); } catch (e) { console.warn("home-v3 closing", e); }
+    try { initProjectsGL(); } catch (e) { console.warn("home-v3 projects gl", e); }
     ScrollTrigger.refresh();
   }
 
