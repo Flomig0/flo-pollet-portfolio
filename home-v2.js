@@ -558,7 +558,7 @@
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
         const top0s = X * vh + textH - fs * 0.7;
         const n = cards.length + (reel ? 1 : 0);
-        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.3] : [0.42 + (k - 1) * 0.3, 0.92 + (k - 1) * 0.3]));
+        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.2] : [0.62 + (k - 1) * 0.3, 1.0 + (k - 1) * 0.3]));
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
         // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
         const stackH = (n - 1) * GAP + h;
