@@ -75,6 +75,11 @@
   }
 
 
+  // feel: the new one (prints flat at rest, bending with scroll speed, timed entrance). Add ?feel=old to see the previous scrubbed version.
+  const FEEL_OLD = /[?&]feel=old/.test(location.search);
+  // how much, and which way, each print answers to scroll speed (sign = direction of the bend)
+  const AMP = [1, -0.85, 0.95, -1, 0.8, -0.9];
+
   // ---------- paper in WebGL ----------
   // Each print is a subdivided plane in a real perspective scene. The vertex shader rolls it around a
   // cylinder along its height (one soft bend, no ripple). The fragment shader samples the picture flat
@@ -220,9 +225,22 @@
     }
 
     const get = gsap.getProperty;
+    let lastY = window.scrollY;
+    let lastT = performance.now();
     const tick = (time) => {
       if (!visible) return;
-      vel += (smearTarget - vel) * 0.12;
+      if (!FEEL_OLD) {
+        // scroll speed measured every frame, so the bend relaxes by itself when you stop
+        const now = performance.now();
+        const dt = Math.max(0.001, (now - lastT) / 1000);
+        const y = window.scrollY;
+        const raw = gsap.utils.clamp(-1, 1, (y - lastY) / dt / -2400);
+        lastY = y;
+        lastT = now;
+        vel += (raw - vel) * 0.16;
+      } else {
+        vel += (smearTarget - vel) * 0.12;
+      }
       items.forEach((it, i) => {
         const el = it.el;
         const op = get(el, "opacity");
@@ -245,7 +263,15 @@
         m.scale.set(sc, sc * scY, 1);
         const dir = i % 2 ? 1 : -1;
         u.uOpacity.value = op;
-        u.uBend.value = st.bend + dir * vel * 0.12;
+        if (FEEL_OLD) {
+          u.uBend.value = st.bend + dir * vel * 0.12;
+        } else {
+          // each print follows the scroll speed with its own lag, so a fast scroll ripples through the pile
+          it.v = (it.v || 0) + (vel - (it.v || 0)) * (0.1 - (i % 6) * 0.01);
+          const a = AMP[i % AMP.length];
+          u.uBend.value = st.bend + a * it.v * 0.75;
+          m.rotation.x += a * it.v * 0.12;
+        }
         u.uDisp.value = Math.min(1, Math.abs(u.uBend.value) * 2.2);
       });
       renderer.render(scene, camera);
@@ -462,6 +488,7 @@
           card.style.height = Math.round(h * f) + "px";
         });
         gsap.set(cards, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true });
+        let lastFire = -1e9;
         const track = (self) => smear(self);
         built.push(
           ScrollTrigger.create({ trigger: stage, start: "top bottom", end: "bottom top", onUpdate: track })
@@ -475,6 +502,41 @@
           const dir = rot < 0 ? -1 : 1;
           const sgn = rank % 2 ? 1 : -1;
           gsap.set(card, { zIndex: rank + 1 });
+          const [bd, brx, bry, brot] = BENDS[n % BENDS.length];
+          if (!FEEL_OLD) {
+            // timed entrance: set off by scroll, then it plays by itself (no travel; a quick fade and one roll that settles)
+            gsap.set(card, { x: rx, y: ry, rotation: rot, scale: 1 });
+            const tl = gsap.timeline({ paused: true });
+            tl.fromTo(card, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.22, ease: "power1.out" }, 0);
+            tl.fromTo(card, { scale: 0.97, rotation: rot + brot * 0.45 }, { scale: 1, rotation: rot, duration: 0.95, ease: "expo.out" }, 0);
+            tl.fromTo(states[n], { bend: bd * 0.85, rx: brx, ry: bry }, { bend: 0, rx: 0, ry: 0, duration: 1.05, ease: "expo.out" }, 0);
+            let dc = null;
+            const trig = ScrollTrigger.create({
+              trigger: stage,
+              start: () => absTop() + S + 0.15 * vh,
+              invalidateOnRefresh: true,
+              onEnter: () => {
+                if (dc) dc.kill();
+                const t = performance.now();
+                const d = Math.max(0, (lastFire + 140 - t) / 1000); // prints that arrive together still come one after another
+                lastFire = t + d * 1000;
+                dc = gsap.delayedCall(d, () => tl.timeScale(1).play());
+              },
+              onLeaveBack: () => {
+                if (dc) dc.kill();
+                tl.timeScale(1.8).reverse();
+              },
+            });
+            trig.v2done = () => {
+              // after a re-layout, prints already passed stay in place instead of playing again
+              if (trig.scroll() >= trig.start) {
+                if (dc) dc.kill();
+                tl.progress(1);
+              }
+            };
+            built.push(trig, tl);
+            return;
+          }
           const tl = gsap.timeline({
             defaults: { ease: "none" },
             scrollTrigger: {
@@ -486,7 +548,6 @@
             },
           });
           // no travel: the print appears in place, rolled up, and flattens onto the page
-          const [bd, brx, bry, brot] = BENDS[n % BENDS.length];
           tl.fromTo(card, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, ease: "none" }, 0);
           tl.fromTo(
             card,
@@ -563,7 +624,8 @@
         ScrollTrigger.refresh();
         // start every print exactly where the scroll is, so nothing slides into place after a re-layout
         built.forEach((t) => {
-          if (typeof t.progress === "function" && t.scrollTrigger) t.progress(t.scrollTrigger.progress);
+          if (t.v2done) t.v2done();
+          else if (typeof t.progress === "function" && t.scrollTrigger) t.progress(t.scrollTrigger.progress);
         });
       }
 
