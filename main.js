@@ -1225,9 +1225,13 @@ async function initLiquidGlassCarousel() {
             .replace("#include <begin_vertex>", `#include <begin_vertex>
               vQ = uv;
               vSz = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
-              // while a card grows its sheet ripples: a wave runs up it and the top edge flutters (the bottom stays put)
-              transformed.x += sin(uv.y * 10.0 - uRT * 9.0 + uPh) * uRip * 0.035 * (0.25 + 0.75 * uv.y);
-              transformed.y += sin(uv.x * 6.0 - uRT * 7.0 + uPh * 1.7) * uRip * 0.018 * uv.y;`);
+              // paper-like bend: the top of the sheet trails behind the bottom, bows to one side
+              // (direction differs per card), overshoots once and settles. No travelling wave.
+              float bw = uv.y * uv.y;
+              transformed.x += uRip * 0.16 * bw * sin(uPh);
+              transformed.x += uRip * 0.035 * sin(uv.y * 3.14159) * cos(uPh * 1.7);
+              transformed.y -= abs(uRip) * 0.05 * bw;
+            `);
           sh.fragmentShader = sh.fragmentShader
             .replace("#include <common>", "#include <common>\nuniform float uCornerPx;\nvarying vec2 vQ;\nvarying vec2 vSz;")
             .replace("#include <dithering_fragment>", `#include <dithering_fragment>
@@ -1552,8 +1556,8 @@ async function initLiquidGlassCarousel() {
         // sheet ripple while this card grows (only on pages that opt in), each card on its own phase
         if (gl && glCard && window.__glRipple) {
           const gi = glCard.gi;
-          p.ripU.value = Math.min(1, gi * 7) * Math.pow(1 - gi, 1.3);
-          p.phaseU.value = glG * 1.1;
+          p.ripU.value = Math.min(1, gi * 10) * (1 - gi) * Math.exp(-2 * gi) * Math.cos(gi * 8) * 1.6;
+          p.phaseU.value = glG * 2.3 + 0.8;
         } else if (p.ripU.value !== 0) {
           p.ripU.value = 0;
         }
