@@ -1206,17 +1206,28 @@ async function initLiquidGlassCarousel() {
       probe.remove();
       return px;
     })();
-    const panelGeometry = new THREE.PlaneGeometry(1, 1);
+    const panelGeometry = new THREE.PlaneGeometry(1, 1, 6, 36); // segmented so a card can ripple while it grows
+    const rippleClock = { value: 0 };
     const pool = [];
     for (let r = 0; r < repeats; r++) {
       for (let i = 0; i < total; i++) {
         const mat = new THREE.MeshBasicMaterial({ color: 0xdddddd, transparent: true });
+        const ripU = { value: 0 };
+        const phaseU = { value: 0 };
         // rounded corners using the site's "Corner Radius / Small" variable
         mat.onBeforeCompile = (sh) => {
           sh.uniforms.uCornerPx = { value: cornerPx };
+          sh.uniforms.uRip = ripU;
+          sh.uniforms.uPh = phaseU;
+          sh.uniforms.uRT = rippleClock;
           sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;")
-            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvQ = uv;\nvSz = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));");
+            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;\nuniform float uRip;\nuniform float uPh;\nuniform float uRT;")
+            .replace("#include <begin_vertex>", `#include <begin_vertex>
+              vQ = uv;
+              vSz = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
+              // while a card grows its sheet ripples: a wave runs up it and the top edge flutters (the bottom stays put)
+              transformed.x += sin(uv.y * 10.0 - uRT * 9.0 + uPh) * uRip * 0.035 * (0.25 + 0.75 * uv.y);
+              transformed.y += sin(uv.x * 6.0 - uRT * 7.0 + uPh * 1.7) * uRip * 0.018 * uv.y;`);
           sh.fragmentShader = sh.fragmentShader
             .replace("#include <common>", "#include <common>\nuniform float uCornerPx;\nvarying vec2 vQ;\nvarying vec2 vSz;")
             .replace("#include <dithering_fragment>", `#include <dithering_fragment>
@@ -1228,7 +1239,7 @@ async function initLiquidGlassCarousel() {
         const mesh = new THREE.Mesh(panelGeometry, mat);
         mesh.visible = false;
         scene.add(mesh);
-        pool.push({ mesh, mat, srcIndex: i, bound: false });
+        pool.push({ mesh, mat, srcIndex: i, bound: false, ripU, phaseU });
       }
     }
 
@@ -1435,24 +1446,24 @@ async function initLiquidGlassCarousel() {
       const glMap = new Map();
       if (gl) {
         const avgSlot = totalWidth / total;
-        const growOf = (g) => {
+        const giOf = (g) => {
           const rank = Math.min(Math.abs(g), 6);
-          const gi = easeOutQuart(clamp01((gl.gRaw - rank * GROW_STAGGER) / GROW_SPAN));
-          return STRIP + (1 - STRIP) * gi;
+          return easeOutQuart(clamp01((gl.gRaw - rank * GROW_STAGGER) / GROW_SPAN));
         };
+        const growOf = (g) => STRIP + (1 - STRIP) * giOf(g);
         const wOf = (g) => {
           const idx = ((g % total) + total) % total;
           return sources[idx].aspect * panelH * growOf(g);
         };
         const G = total * 2;
-        glMap.set(0, { pos: 0, s: growOf(0) });
+        glMap.set(0, { pos: 0, s: growOf(0), gi: giOf(0) });
         for (let g = 1; g <= G; g++) {
           const prev = glMap.get(g - 1);
-          glMap.set(g, { pos: prev.pos + wOf(g - 1) / 2 + panelGap + wOf(g) / 2, s: growOf(g) });
+          glMap.set(g, { pos: prev.pos + wOf(g - 1) / 2 + panelGap + wOf(g) / 2, s: growOf(g), gi: giOf(g) });
         }
         for (let g = -1; g >= -G; g--) {
           const prev = glMap.get(g + 1);
-          glMap.set(g, { pos: prev.pos - wOf(g + 1) / 2 - panelGap - wOf(g) / 2, s: growOf(g) });
+          glMap.set(g, { pos: prev.pos - wOf(g + 1) / 2 - panelGap - wOf(g) / 2, s: growOf(g), gi: giOf(g) });
         }
         glMap.avgSlot = avgSlot;
       }
@@ -1538,6 +1549,14 @@ async function initLiquidGlassCarousel() {
           p.bound = true;
         }
 
+        // sheet ripple while this card grows (only on pages that opt in), each card on its own phase
+        if (gl && glCard && window.__glRipple) {
+          const gi = glCard.gi;
+          p.ripU.value = Math.min(1, gi * 7) * Math.pow(1 - gi, 1.3);
+          p.phaseU.value = glG * 1.1;
+        } else if (p.ripU.value !== 0) {
+          p.ripU.value = 0;
+        }
         p.mesh.visible = true;
         p.mesh.position.set(px, py, pz);
         p.mesh.rotation.z = rz;
@@ -1809,6 +1828,7 @@ async function initLiquidGlassCarousel() {
       refreshHover();
 
       lensUniforms.uTime.value = performance.now() * 0.001;
+      rippleClock.value = performance.now() * 0.001;
 
       renderer.setRenderTarget(rt);
       renderer.render(scene, camera);
