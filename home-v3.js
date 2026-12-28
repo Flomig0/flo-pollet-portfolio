@@ -1010,51 +1010,53 @@
     });
   }
 
-  // Latest projects, version B. Each card picture is redrawn in WebGL while the cursor is over it, and looks exactly like
-  // the normal picture when nothing happens (it reads the DOM image's live rectangle, so parallax and the hover zoom carry over).
-  // The cursor presses a soft lens into the picture, the picture is dragged a little behind the cursor and settles when it stops,
-  // and slow rings travel out from the cursor. Nothing else on the card changes.
+  // Latest projects, version B. While the cursor is over a card, the picture and its frame are redrawn in WebGL and one big,
+  // soft wave sweeps over the card once: top to bottom, like the showreel's, but with much less distortion. The wave bends the
+  // card's edges too (the canvas is a little larger than the card so the edges can move), not just the picture inside.
+  // At rest the redraw is identical to the normal picture (it reads the DOM image's live rectangle, so parallax and the hover
+  // zoom carry over), so the swap is invisible.
   const GL_HOVER_VERT = `
-    varying vec2 vUv;
+    uniform vec2 uSize;
+    uniform float uProg, uAmp;
+    varying vec2 vLoc;
+    varying float vW;
     void main() {
-      vUv = uv;
-      gl_Position = vec4(position.xy * 2.0, 0.0, 1.0);
+      vec2 q = position.xy;                       // -0.5 .. 0.5 across the card
+      float v = 0.5 - q.y;                        // 0 = top edge, 1 = bottom edge
+      vLoc = vec2(q.x + 0.5, v) * uSize;          // position on the flat card, px, top-down
+      vec3 p = vec3(q * uSize, 0.0);
+      float c = uProg * 1.6 - 0.3;                // centre of the wave: from above the top edge to below the bottom edge
+      float d = v - c;
+      float env = exp(-d * d / (2.0 * 0.32 * 0.32));
+      float wob = 0.5 * sin(q.x * 4.2 + v * 2.6) + 0.25 * sin(q.x * 9.0 - v * 5.0);
+      float w = env * sin(d * 5.0 + wob);
+      vW = w * uAmp;
+      p.z += uAmp * uSize.y * 0.05 * w;           // toward and away from you
+      p.x += uAmp * uSize.x * 0.012 * w;          // and a little sideways, so the frame wobbles
+      p.y += uAmp * uSize.y * 0.01 * w;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
     }
   `;
   const GL_HOVER_FRAG = `
     uniform sampler2D uTex;
-    uniform vec2 uRes, uMouse, uPull;
+    uniform vec2 uSize;
     uniform vec4 uRect;      // the DOM image inside the card: left, top, width, height (px, top-down)
-    uniform float uTexA, uAmt, uTime, uMove, uTau;
-    uniform vec2 uOrigin;
-    varying vec2 vUv;
+    uniform float uTexA, uRadius;
+    varying vec2 vLoc;
+    varying float vW;
     void main() {
-      vec2 px = vec2(vUv.x * uRes.x, (1.0 - vUv.y) * uRes.y);
-      vec2 d = px - uMouse;
-      float r = length(d);
-      float sig = 0.3 * min(uRes.x, uRes.y);
-      float fall = exp(-r * r / (2.0 * sig * sig));
-      vec2 dir = d / max(r, 1.0);
-      vec2 s = px;
-      // one big ripple from the point where the cursor came in: a single wide crest and trough travelling across the picture, dying out
-      float md = max(uRes.x, uRes.y);
-      if (uTau >= 0.0) {
-        vec2 od = px - uOrigin;
-        float orr = length(od);
-        float R = (0.08 + uTau * 0.85) * md;
-        float x = orr - R;
-        float sg = 0.2 * md;
-        float amp = 0.045 * min(uRes.x, uRes.y) * exp(-1.5 * uTau) * smoothstep(0.0, 0.12, uTau);
-        s += od / max(orr, 1.0) * amp * sin(x * 6.2832 / (0.5 * md)) * exp(-x * x / (2.0 * sg * sg));
-      }
-      vec2 uv = (s - uRect.xy) / uRect.zw;
+      vec2 uv = (vLoc - uRect.xy) / uRect.zw;
       float ca = uRect.z / uRect.w;
-      float tv;
       float tu;
+      float tv;
       if (uTexA > ca) { tu = (uv.x - 0.5) * (ca / uTexA) + 0.5; tv = uv.y; }
-      else { tu = uv.x; tv = uv.y * (uTexA / ca); }                       // object-fit: cover, object-position: 50% 0%
+      else { tu = uv.x; tv = uv.y * (uTexA / ca); }   // object-fit: cover, object-position: 50% 0%
       vec3 col = texture2D(uTex, vec2(tu, 1.0 - tv)).rgb;
-      gl_FragColor = vec4(col, 1.0);
+      col *= 1.0 + 0.06 * vW;                          // the faintest light on the crest
+      vec2 q = abs(vLoc - 0.5 * uSize) - (0.5 * uSize - uRadius);
+      float dd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+      float mask = 1.0 - smoothstep(-0.75, 0.75, dd);
+      gl_FragColor = vec4(col * mask, mask);
       #include <colorspace_fragment>
     }
   `;
@@ -1064,41 +1066,45 @@
     if (!document.querySelector("[data-projects-b] [data-gl-card]")) return;
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
     const loader = new THREE.TextureLoader();
+    const DURATION = 1.9; // seconds for the wave to cross the card
+    const FOV = 30;
     document.querySelectorAll("[data-projects-b] [data-gl-card]").forEach((card) => {
       const cont = card.querySelector(".home-project_project-1_image-container");
       const imgs = [...card.querySelectorAll("img.image-parallax")];
       const icon = card.querySelector(".home-projects_button-icon");
       if (!cont || !imgs.length) return;
-      if (icon) icon.style.zIndex = "3";
+      if (getComputedStyle(card).position === "static") card.style.position = "relative";
+      if (icon) icon.style.zIndex = "6";
       const canvas = document.createElement("canvas");
-      Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none", zIndex: "1", opacity: "0" });
-      cont.appendChild(canvas);
+      Object.assign(canvas.style, { position: "absolute", pointerEvents: "none", zIndex: "5", opacity: "0" });
+      card.appendChild(canvas);
       let renderer;
       try {
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: "low-power" });
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: "low-power" });
       } catch (e) { canvas.remove(); return; }
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setClearColor(0x000000, 0);
       const mat = new THREE.ShaderMaterial({
         vertexShader: GL_HOVER_VERT,
         fragmentShader: GL_HOVER_FRAG,
+        transparent: true,
         depthTest: false,
+        side: THREE.DoubleSide,
         uniforms: {
           uTex: { value: null },
-          uRes: { value: new THREE.Vector2(1, 1) },
-          uMouse: { value: new THREE.Vector2(-1000, -1000) },
-          uPull: { value: new THREE.Vector2(0, 0) },
+          uSize: { value: new THREE.Vector2(1, 1) },
           uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
           uTexA: { value: 1 },
-          uAmt: { value: 0 },
-          uTime: { value: 0 },
-          uMove: { value: 0 },
-          uTau: { value: -1 },
-          uOrigin: { value: new THREE.Vector2(0, 0) },
+          uRadius: { value: 6 },
+          uProg: { value: 0 },
+          uAmp: { value: 0 },
         },
       });
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 48, 48), mat);
+      mesh.scale.set(1, 1, 1);
       const scene = new THREE.Scene();
-      scene.add(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat));
-      const cam = new THREE.OrthographicCamera(-0.5, 0.5, 0.5, -0.5, 0, 1);
+      scene.add(mesh);
+      const cam = new THREE.PerspectiveCamera(FOV, 1, 1, 6000);
       const u = mat.uniforms;
       let loading = false;
       const ensureTex = () => {
@@ -1114,60 +1120,46 @@
           u.uTexA.value = tex.image.width / tex.image.height;
         }, undefined, () => { loading = false; });
       };
-      let hovering = false;
+      ensureTex();
       let shown = false;
-      let amt = 0;
-      let rippleAt = -1;
+      let startAt = -1;
       let nowT = 0;
-      const target = { x: -1000, y: -1000 };
-      const smooth = { x: -1000, y: -1000 };
       const setShown = (on) => {
         if (shown === on) return;
         shown = on;
         canvas.style.opacity = on ? "1" : "0";
         imgs.forEach((i) => { i.style.opacity = on ? "0" : ""; });
       };
-      card.addEventListener("mouseenter", (e) => {
+      card.addEventListener("mouseenter", () => {
         ensureTex();
-        const r = cont.getBoundingClientRect();
-        target.x = smooth.x = e.clientX - r.left;
-        target.y = smooth.y = e.clientY - r.top;
-        u.uOrigin.value.set(target.x, target.y);
-        rippleAt = nowT;
-        hovering = true;
+        if (startAt < 0) startAt = nowT; // a wave that is still running is not restarted
       });
-      card.addEventListener("mousemove", (e) => {
-        const r = cont.getBoundingClientRect();
-        target.x = e.clientX - r.left;
-        target.y = e.clientY - r.top;
-      });
-      card.addEventListener("mouseleave", () => { hovering = false; });
-      gsap.ticker.add((t, dt) => {
-        const k = Math.min(3, (dt || 16.7) / 16.7);
+      gsap.ticker.add((t) => {
         nowT = t;
-        const tau = rippleAt >= 0 ? t - rippleAt : -1;
-        const rippling = tau >= 0 && tau < 2.8;
-        if (!rippling) rippleAt = -1;
-        amt += ((hovering ? 1 : 0) - amt) * (1 - Math.pow(hovering ? 0.9 : 0.93, k));
-        if (!hovering && amt < 0.003 && !rippling) { amt = 0; setShown(false); return; }
-        if (!u.uTex.value) return; // picture still loading: show the plain DOM image meanwhile
+        if (startAt < 0) return;
+        const p = (t - startAt) / DURATION;
+        if (p >= 1) { startAt = -1; u.uAmp.value = 0; setShown(false); return; }
+        if (!u.uTex.value) { if (p > 0.5) startAt = -1; return; } // picture not loaded yet: skip this one, plain DOM image stays
         const cr = cont.getBoundingClientRect();
+        const kr = card.getBoundingClientRect();
         const w = Math.max(1, cr.width);
         const h = Math.max(1, cr.height);
+        const M = Math.round(0.06 * Math.max(w, h)) + 12; // room around the card for the frame to move into
+        const CW = w + 2 * M;
+        const CH = h + 2 * M;
+        Object.assign(canvas.style, { left: cr.left - kr.left - M + "px", top: cr.top - kr.top - M + "px", width: CW + "px", height: CH + "px" });
+        renderer.setSize(CW, CH, false);
+        cam.aspect = CW / CH;
+        cam.position.z = CH / 2 / Math.tan((FOV * Math.PI) / 360); // the card's plane maps 1:1 to screen pixels
+        cam.updateProjectionMatrix();
+        mesh.scale.set(w, h, 1);
+        u.uSize.value.set(w, h);
         const ir = imgs.find((i) => getComputedStyle(i).display !== "none").getBoundingClientRect();
-        smooth.x += (target.x - smooth.x) * (1 - Math.pow(0.86, k));
-        smooth.y += (target.y - smooth.y) * (1 - Math.pow(0.86, k));
-        const px = Math.max(-45, Math.min(45, target.x - smooth.x));
-        const py = Math.max(-45, Math.min(45, target.y - smooth.y));
-        u.uPull.value.set(px, py);
-        u.uMove.value += (Math.min(1, Math.hypot(px, py) / 30) - u.uMove.value) * 0.1;
-        renderer.setSize(w, h, false);
-        u.uRes.value.set(w, h);
-        u.uMouse.value.set(smooth.x, smooth.y);
         u.uRect.value.set(ir.left - cr.left, ir.top - cr.top, ir.width, ir.height);
-        u.uAmt.value = amt;
-        u.uTau.value = rippling ? tau : -1;
-        u.uTime.value = t;
+        u.uRadius.value = parseFloat(getComputedStyle(cont).borderTopLeftRadius) || 6;
+        const pe = 1 - Math.pow(1 - p, 1.8);            // ease-out
+        u.uProg.value = pe;
+        u.uAmp.value = Math.pow(Math.sin(Math.PI * Math.min(1, p * 1.05)), 0.8); // grows in, dies out
         renderer.render(scene, cam);
         setShown(true);
       });
