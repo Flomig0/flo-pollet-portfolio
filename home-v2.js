@@ -927,9 +927,43 @@
     });
   }
 
+  // The original Home had a Mouse-X interaction (legacy Webflow, can't be copied to new pages): the two project
+  // cards trade width with the cursor, 60/40 when the mouse is at the left edge of the row and 40/60 at the right,
+  // resting at 50/50, heavily smoothed. Same behaviour here.
+  function initProjectWidths() {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    const row = document.querySelector(".home-projects_container .home-projects, .home-projects");
+    if (!row) return;
+    const c1 = row.querySelector(".home-projects_project-1");
+    const c2 = row.querySelector(".home-projects_project-2");
+    if (!c1 || !c2) return;
+    let target = 50;
+    let cur = 50;
+    let on = false;
+    const sideBySide = () => Math.abs(c1.getBoundingClientRect().top - c2.getBoundingClientRect().top) < 4;
+    row.addEventListener("mousemove", (e) => {
+      if (!sideBySide()) return;
+      const r = row.getBoundingClientRect();
+      target = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+      on = true;
+    });
+    row.addEventListener("mouseleave", () => { target = 50; });
+    gsap.ticker.add((t, dt) => {
+      if (!on) return;
+      const k = 1 - Math.pow(0.93, (dt || 16.7) / 16.7); // smoothing 93 as in the original
+      cur += (target - cur) * k;
+      if (!sideBySide()) { c1.style.width = ""; c2.style.width = ""; on = false; return; }
+      const w1 = 60 - cur * 0.2; // mouse 0% -> 60 / 40, mouse 100% -> 40 / 60
+      c1.style.width = w1 + "%";
+      c2.style.width = 100 - w1 + "%";
+      if (Math.abs(target - cur) < 0.01 && target === 50) { c1.style.width = "50%"; c2.style.width = "50%"; on = false; cur = 50; }
+    });
+  }
+
   function start() {
     try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); }
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
+    try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
     ScrollTrigger.refresh();
   }
