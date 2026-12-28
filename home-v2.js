@@ -147,7 +147,7 @@
     stage.insertBefore(canvas, stage.firstChild);
 
     const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setClearColor(0x000000, 0);
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
@@ -238,7 +238,9 @@
         const cx = get(el, "x") + ((get(el, "xPercent") + 50) / 100) * it.cw;
         const cy = get(el, "y") + ((get(el, "yPercent") + 50) / 100) * it.ch;
         const st = states[i];
-        m.position.set(cx, -cy, i * 2);
+        const zi = +get(el, "zIndex") || i;
+        m.renderOrder = zi;
+        m.position.set(cx, -cy, zi * 2);
         m.rotation.set(st.rx, st.ry, (-get(el, "rotation") * Math.PI) / 180);
         m.scale.set(sc, sc * scY, 1);
         const dir = i % 2 ? 1 : -1;
@@ -270,32 +272,36 @@
   }
 
   // ---------- 2 + 3. collage and showreel ----------
-  // The collage follows a diagonal path: prints land one after another from top right to bottom left,
-  // landscape and portrait mixed, and the showreel is the last one, bottom left.
-  // x, y: centre as fractions of the viewport (from its middle) / rotation (deg) / scale / width, height (rem)
-  const LAYOUT = [
-    [0.28, -0.15, 4, 1.0, 17, 21], // 1. portrait, top right
-    [0.2, -0.01, -3, 1.0, 20, 14], // 2. landscape
-    [0.1, 0.07, 5, 1.0, 18, 12], //   3. landscape
-    [0.0, 0.14, -11, 1.0, 17, 13], //  4. almost square, tilted
-    [-0.11, 0.1, 2, 1.0, 14, 15], //   5. near square
-    [-0.22, 0.19, -4, 1.0, 13, 16], // 6. portrait
-    [-0.04, -0.06, 8, 1.0, 11, 14], // 7. small portrait filling the middle
-  ];
-  const REEL_SLOT = [-0.26, 0.2, -1, 1.0]; // the showreel is the last print, bottom left
-  // "?collage=trail": prints land where the cursor is instead of on the path
-  const TRAIL = /[?&]collage=trail/.test(location.search);
-  const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, moved: false };
-  window.addEventListener(
-    "pointermove",
-    (e) => {
-      if (e.pointerType === "touch") return;
-      pointer.x = e.clientX;
-      pointer.y = e.clientY;
-      pointer.moved = true;
-    },
-    { passive: true }
-  );
+  // The collage is laid out from the Figma frames (px at the frame's width), so it scales with the viewport.
+  // Each print: [centre x, centre y, width, height, rotation in deg], y measured in the frame.
+  // The order of the prints is the order of the images in the Webflow stage (bottom of this list = lands last);
+  // they land by their vertical position, top to bottom.
+  const DESK = {
+    W: 2042, // frame width
+    textBottom: 490, // where the bio text ends in the frame
+    items: [
+      [1607, 423, 450, 563, 7], //   1 portrait 4:5, top right
+      [1520, 665, 390, 390, -6], //  2 square
+      [1295, 810, 420, 315, 6.5], // 3 landscape 4:3
+      [805, 900, 332, 415, -3], //   4 portrait 4:5
+      [1110, 950, 426, 284, -13], // 5 landscape 3:2
+      [555, 1015, 330, 412, 7], //   6 portrait 4:5
+    ],
+    reel: [290, 1125, 535, 334, 1.5], // landscape 16:10, bottom left
+  };
+  const MOB = {
+    W: 400,
+    textBottom: 270,
+    items: [
+      [135, 300, 228, 228, 4.5],
+      [230, 415, 190, 190, -6],
+      [285, 520, 228, 171, 4],
+      [125, 690, 175, 219, -2],
+      [240, 630, 215, 143, -10],
+      [245, 850, 195, 244, 9],
+    ],
+    reel: [130, 970, 240, 150, 1],
+  };
 
   async function initBioScene() {
     const section = document.querySelector("[data-v2-bio]");
@@ -303,7 +309,10 @@
     const stage = section.querySelector("[data-v2-pile]");
     const reel = section.querySelector("[data-v2-reel]");
     if (!stage) return;
-    const cards = Array.from(stage.querySelectorAll("[data-v2-card]")).slice(0, LAYOUT.length);
+    const allCards = Array.from(stage.querySelectorAll("[data-v2-card]"));
+    const cards = allCards.slice(0, DESK.items.length);
+    allCards.slice(DESK.items.length).forEach((c) => (c.style.display = "none"));
+    const textEl = document.querySelector(".home-bio .h2-home-bio, .home-bio-wrap h2");
 
     if (reduced) {
       // calm version: no motion, prints hidden, reel in place
@@ -320,48 +329,11 @@
       return;
     }
 
-    // statement lines: quick mask reveal, then a slow opposite drift as you scroll past
-    const lines = Array.from(section.querySelectorAll("[data-v2-line]"));
-    const fades = Array.from(section.querySelectorAll("[data-v2-fade], [data-v2-bio-text]"));
-    if (lines.length && window.SplitText) {
-      lines.forEach((el, n) => {
-        SplitText.create(el, {
-          type: "lines",
-          mask: "lines",
-          autoSplit: true,
-          onSplit(self) {
-            return gsap.from(self.lines, {
-              yPercent: 115,
-              duration: 1,
-              ease: "expo.out",
-              delay: n * 0.08,
-              scrollTrigger: { trigger: el, start: "top 90%", once: true },
-            });
-          },
-        });
-        gsap.to(el, {
-          x: () => (n % 2 ? 1 : -1) * window.innerWidth * 0.06,
-          ease: "none",
-          scrollTrigger: { trigger: section, start: "top bottom", end: "bottom top", scrub: 0.6 },
-        });
-      });
-    }
-    if (fades.length) {
-      gsap.from(fades, {
-        yPercent: 60,
-        autoAlpha: 0,
-        duration: 0.9,
-        ease: "expo.out",
-        stagger: 0.08,
-        scrollTrigger: { trigger: lines[lines.length - 1] || section, start: "top 90%", once: true },
-      });
-    }
-
     // WebGL paper layer; the DOM cards stay as invisible layout drivers (and the fallback if WebGL fails)
     let gl = null;
     const states = cards.map(() => ({ bend: 0, rx: 0, ry: 0 }));
     // start WebGL (and download the pictures) only when the section is a couple of screens away
-    const glReady = new Promise((resolve) => {
+    new Promise((resolve) => {
       const kick = async () => {
         try {
           gl = await createPaperGL(stage, cards, states);
@@ -383,203 +355,179 @@
       io.observe(stage);
     });
 
+    const smear = (self) => {
+      if (gl) gl.setVelocity(gsap.utils.clamp(-1, 1, self.getVelocity() / -2400));
+    };
+
     const mm = gsap.matchMedia();
     mm.add({ desktop: "(min-width: 768px)", mobile: "(max-width: 767px)" }, (ctx) => {
       const mobile = ctx.conditions.mobile;
-      const vw = () => window.innerWidth;
-      const vh = () => window.innerHeight;
-      const xk = mobile ? 1.9 : 1;
-      const sk = mobile ? 0.72 : 1;
-      cards.forEach((c, n) => {
-        const L = LAYOUT[n];
-        c.style.width = L[4] * 1.25 + "rem";
-        c.style.height = L[5] * 1.25 + "rem";
-      });
+      const P = mobile ? MOB : DESK;
+      let built = [];
+      let lastW = 0;
+      let lastH = 0;
 
-      gsap.set(cards, { xPercent: -50, yPercent: -50, autoAlpha: 1, force3D: true });
-      if (reel) gsap.set(reel, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true });
+      const absTop = () => stage.getBoundingClientRect().top + window.scrollY;
 
-      const skewSetters = cards.map((c) => gsap.quickTo(c, "skewY", { duration: 0.5, ease: "power3.out" }));
-      const smear = (self) => {
-        if (gl) {
-          gl.setVelocity(gsap.utils.clamp(-1, 1, self.getVelocity() / -2400));
-        } else {
-          const v = gsap.utils.clamp(-12, 12, self.getVelocity() / -200);
-          skewSetters.forEach((set) => set(v));
-        }
-      };
-
-      // 1. the prints land while the stage is still scrolling up, so there is never an empty screen
-      const entry = gsap.timeline({
-        defaults: { ease: "none" },
-        scrollTrigger: {
-          trigger: stage,
-          start: "top 92%",
-          end: "top top",
-          scrub: 0.5,
-          invalidateOnRefresh: true,
-          onUpdate: smear,
-        },
-      });
-      const per = 0.5;
-      const stagger = 0.1;
-      // where a print comes to rest: on the path, or (trail mode) under the cursor with a little scatter
-      const tweens = [];
-      const restX = (n, L) => () =>
-        TRAIL ? pointer.x - vw() / 2 + (n % 2 ? 1 : -1) * 18 * (n % 3) : L[0] * vw() * xk;
-      const restY = (n, L) => () =>
-        TRAIL ? pointer.y - vh() / 2 + ((n % 3) - 1) * 14 : L[1] * vh();
-      cards.forEach((card, n) => {
-        const k = n;
-        const L = LAYOUT[n];
-        const lr = L[2];
-        const ls = L[3];
-        const rx = restX(n, L);
-        const ry = restY(n, L);
-        tweens.push(
-          entry.fromTo(
-            card,
-            {
-              x: () => rx() + vw() * 0.7,
-              y: () => ry() + vh() * 0.3,
-              rotation: lr + 26,
-              scale: 0.7 * sk,
-              scaleY: 1.4,
-              zIndex: k + 1,
-            },
-            {
-              x: rx,
-              y: ry,
-              rotation: lr,
-              scale: ls * sk,
-              scaleY: 1,
-              ease: "expo.out",
-              duration: per,
-            },
-            k * stagger
-          )
-        );
-        // the sheet starts rolled up and tilted in depth, and settles into a gently bent, slightly tilted print
-        const sgn = k % 2 ? 1 : -1;
-        entry.fromTo(
-          states[n],
-          { bend: 0.85, rx: 0.5, ry: 0.55 },
-          { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power2.out", duration: per * 2.4 },
-          k * stagger
-        );
-      });
-
-      // the showreel is one of the prints: same entrance, last to land, near the middle of the pile
-      const cardW = () => (mobile ? 17 : 26) * 16;
-      const cardH = () => (mobile ? 11 : 16.8) * 16;
-      const startScale = () => (reel ? Math.min(1, cardH() / Math.max(1, reel.offsetHeight)) : 1);
-      const crop = () => {
-        const frac = Math.min(1, cardW() / Math.max(1, reel.offsetWidth * startScale()));
-        return Math.max(0, ((1 - frac) / 2) * 100).toFixed(2);
-      };
-      // clip radius is in the reel's own (scaled-down) space, so divide to land on the site radius
-      const cardClip = () => `inset(0% ${crop()}% 0% ${crop()}% round ${(cornerPx() / startScale()).toFixed(2)}px)`;
-      if (reel) {
-        const k = cards.length;
-        const [rx0, ry0, rr, rs] = REEL_SLOT;
-        const rrx = () => (TRAIL ? pointer.x - vw() / 2 : rx0 * vw() * xk);
-        const rry = () => (TRAIL ? pointer.y - vh() / 2 : ry0 * vh());
-        tweens.push(
-          entry.fromTo(
-            reel,
-            {
-              x: () => rrx() + vw() * 0.7,
-              y: () => rry() + vh() * 0.3,
-              rotation: rr + 26,
-              scale: () => startScale() * 0.7 * sk,
-              scaleY: 1.4,
-              autoAlpha: 0,
-              clipPath: cardClip,
-              zIndex: k + 1,
-            },
-            {
-              x: rrx,
-              y: rry,
-              rotation: rr,
-              scale: () => startScale() * rs * sk,
-              scaleY: 1,
-              autoAlpha: 1,
-              clipPath: cardClip,
-              ease: "expo.out",
-              duration: per,
-            },
-            k * stagger
-          )
-        );
-      }
-      if (TRAIL) {
-        // until a print starts to land, keep re-reading the cursor so it lands where the mouse is now
-        gsap.ticker.add(() => {
-          if (!pointer.moved) return;
-          pointer.moved = false;
-          tweens.forEach((tw) => {
-            if (tw.progress() === 0) tw.invalidate();
-          });
+      function teardown() {
+        built.forEach((t) => {
+          if (t.scrollTrigger) t.scrollTrigger.kill();
+          t.kill();
         });
+        built = [];
+        states.forEach((st) => ((st.bend = 0), (st.rx = 0), (st.ry = 0)));
       }
 
-      // 2. pinned: a short hold, the prints lift away, the showreel opens up from the same spot
-      const tl = gsap.timeline({
-        defaults: { ease: "none" },
-        scrollTrigger: {
-          trigger: stage,
-          start: "top top",
-          end: () => "+=" + Math.round(vh() * (mobile ? 1.6 : 1.9)),
-          pin: true,
-          scrub: 0.5,
-          anticipatePin: 1,
-          invalidateOnRefresh: true,
-          onUpdate: smear,
-        },
-      });
-      const exitAt = 0.5;
-      tl.to({}, { duration: exitAt });
-      tl.to(cards, { yPercent: "-=80", autoAlpha: 0, ease: "power3.in", duration: 0.4, stagger: 0.03 }, exitAt);
-      states.forEach((st, n) => {
-        tl.to(st, { bend: -0.4, rx: -0.4, ease: "power2.in", duration: 0.4 }, exitAt + n * 0.03);
-      });
+      function build() {
+        teardown();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        lastW = vw;
+        lastH = vh;
+        const f = vw / P.W; // frame px -> screen px
 
-      if (reel) {
-        // the reel stays put while the other prints lift away, then opens up from where it sits
-        const [rx0, ry0, rr, rs] = REEL_SLOT;
-        const toFull = {
-          x: 0,
-          y: 0,
-          scale: 1,
-          rotation: 0,
-          scaleY: 1,
-          clipPath: `inset(0% 0% 0% 0% round ${cornerPx()}px)`,
-          ease: "expo.inOut",
-          duration: 0.9,
-        };
-        if (TRAIL) {
-          tl.to(reel, toFull, exitAt + 0.1);
-        } else {
+        // 1. the stage reaches up behind the bio text so the prints overlap it, as in the design
+        const all = P.items.concat([P.reel]);
+        const minTop = Math.min(...all.map((a) => a[1] - a[3] / 2));
+        const yTop = (minTop - P.textBottom) * f - 40; // stage top, relative to the end of the bio text
+        const Y = (cy) => (cy - P.textBottom) * f - yTop; // centre of a print, inside the stage
+
+        stage.style.marginTop = "0px";
+        const textBottom = textEl ? textEl.getBoundingClientRect().bottom + window.scrollY : absTop();
+        stage.style.marginTop = Math.round(textBottom + yTop - absTop()) + "px";
+
+        // 2. when each print lands (in scroll px from the stage top): one after another, never together
+        const win = 0.5 * vh;
+        const gap = 0.26 * vh;
+        const order = P.items.map((_, i) => i).sort((a, b) => P.items[a][1] - P.items[b][1]);
+        const plan = new Array(P.items.length);
+        let prevS = -Infinity;
+        order.forEach((idx, rank) => {
+          const S = Math.max(Y(P.items[idx][1]) - 0.98 * vh, prevS + gap);
+          plan[idx] = { S, E: S + win, rank };
+          prevS = S;
+        });
+        const yr = Y(P.reel[1]);
+        const rS = Math.max(yr - 0.98 * vh, prevS + gap);
+        const rE = rS + win;
+        const X0 = Math.max(rE, yr - 0.5 * vh) + 0.1 * vh; // the reel opens up after a beat
+        const X1 = X0 + 0.95 * vh;
+        const Yn = X1 + 0.5 * vh; // where the full showreel frame sits
+        const reelH = reel ? reel.offsetHeight : 0;
+        const H = Math.round(Yn + reelH / 2 + 0.1 * vh);
+        stage.style.height = H + "px";
+
+        // 3. size and place the prints (offsets from the stage centre, which is what the paper layer reads)
+        cards.forEach((card, n) => {
+          const [cx, cy, w, h] = P.items[n];
+          card.style.width = Math.round(w * f) + "px";
+          card.style.height = Math.round(h * f) + "px";
+        });
+        gsap.set(cards, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true });
+        const track = (self) => smear(self);
+        built.push(
+          ScrollTrigger.create({ trigger: stage, start: "top bottom", end: "bottom top", onUpdate: track })
+        );
+
+        cards.forEach((card, n) => {
+          const [cx, cy, , , rot] = P.items[n];
+          const rx = (cx - P.W / 2) * f;
+          const ry = Y(cy) - H / 2;
+          const { S, E, rank } = plan[n];
+          const dir = rot < 0 ? -1 : 1;
+          const sgn = rank % 2 ? 1 : -1;
+          gsap.set(card, { zIndex: rank + 1 });
+          const tl = gsap.timeline({
+            defaults: { ease: "none" },
+            scrollTrigger: {
+              trigger: stage,
+              start: () => absTop() + S,
+              end: () => absTop() + E,
+              scrub: 0.5,
+              invalidateOnRefresh: true,
+            },
+          });
+          // lands from the right, rolled up and tilted in depth, then settles into a gently bent print
+          tl.fromTo(
+            card,
+            { x: rx + vw * 0.55, y: ry + vh * 0.1, rotation: rot + 24, scale: 0.8, scaleY: 1.3, autoAlpha: 0 },
+            { x: rx, y: ry, rotation: rot, scale: 1, scaleY: 1, autoAlpha: 1, ease: "power3.out", duration: 1 },
+            0
+          );
+          tl.fromTo(
+            states[n],
+            { bend: 0.85, rx: 0.5, ry: 0.5 * dir },
+            { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power2.out", duration: 1 },
+            0
+          );
+          built.push(tl);
+        });
+
+        // 4. the showreel is the last print, bottom left, and opens up to the full frame as you keep scrolling
+        if (reel) {
+          const [cx, , cw, chh, rot] = P.reel;
+          const ss = Math.min(1, (chh * f) / Math.max(1, reel.offsetHeight));
+          const frac = Math.min(1, (cw * f) / Math.max(1, reel.offsetWidth * ss));
+          const crop = (((1 - frac) / 2) * 100).toFixed(2);
+          const cardClip = `inset(0% ${crop}% 0% ${crop}% round ${(cornerPx() / ss).toFixed(2)}px)`;
+          const fullClip = `inset(0% 0% 0% 0% round ${cornerPx()}px)`;
+          const rx = (cx - P.W / 2) * f;
+          const ry = yr - Yn;
+          reel.style.top = Yn + "px";
+          gsap.set(reel, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true, zIndex: 20 });
+          const total = X1 - rS;
+          const a = (rE - rS) / total;
+          const b = (X0 - rS) / total;
+          const tl = gsap.timeline({
+            defaults: { ease: "none" },
+            scrollTrigger: {
+              trigger: stage,
+              start: () => absTop() + rS,
+              end: () => absTop() + X1,
+              scrub: 0.5,
+              invalidateOnRefresh: true,
+            },
+          });
           tl.fromTo(
             reel,
-            {
-              x: () => rx0 * vw() * xk,
-              y: () => ry0 * vh(),
-              scale: () => startScale() * rs * sk,
-              rotation: rr,
-              scaleY: 1,
-              clipPath: cardClip,
-            },
-            toFull,
-            exitAt + 0.1
+            { x: rx + vw * 0.55, y: ry + vh * 0.1, rotation: rot + 24, scale: ss * 0.8, scaleY: 1.3, autoAlpha: 0, clipPath: cardClip },
+            { x: rx, y: ry, rotation: rot, scale: ss, scaleY: 1, autoAlpha: 1, clipPath: cardClip, ease: "power3.out", duration: a },
+            0
           );
+          tl.fromTo(
+            reel,
+            { x: rx, y: ry, rotation: rot, scale: ss, scaleY: 1, clipPath: cardClip },
+            { x: 0, y: 0, rotation: 0, scale: 1, scaleY: 1, clipPath: fullClip, ease: "power2.inOut", duration: 1 - b },
+            b
+          );
+          built.push(tl);
         }
+        ScrollTrigger.refresh();
       }
-      tl.to({}, { duration: 0.35 });
+
+      build();
+      let rt;
+      const onResize = () => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+          const dw = Math.abs(window.innerWidth - lastW);
+          const dh = Math.abs(window.innerHeight - lastH);
+          // ignore the mobile address bar growing and shrinking
+          if (dw > 2 || dh > lastH * 0.15) build();
+        }, 250);
+      };
+      window.addEventListener("resize", onResize);
+      // fonts and images change the height of the text above, so lay the collage out again once they settle
+      window.addEventListener("load", build, { once: true });
 
       return () => {
+        window.removeEventListener("resize", onResize);
+        window.removeEventListener("load", build);
+        teardown();
         gsap.set(cards, { clearProps: "all" });
         if (reel) gsap.set(reel, { clearProps: "all" });
+        stage.style.height = "";
+        stage.style.marginTop = "";
       };
     });
   }
