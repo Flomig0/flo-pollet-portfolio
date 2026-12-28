@@ -487,7 +487,7 @@
           prevS = S;
         });
         const yr = Y(P.reel[1]);
-        const rS = Math.max(yr - 1.0 * vh, prevS + gap);
+        const rS = Math.max(yr - 1.0 * vh, prevS + (FEEL_OLD ? gap : 0.35 * vh)); // the reel lands once the last print has played
         const rE = rS + win;
         const X0 = Math.max(rE, yr - 0.5 * vh) + 0.1 * vh; // the reel opens up after a beat
         const X1 = X0 + 0.8 * vh;
