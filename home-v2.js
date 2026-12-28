@@ -100,7 +100,19 @@
     const stopKeys = (e) => {
       if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) e.preventDefault();
     };
-    const keepTop = () => { if (window.scrollY > 0) window.scrollTo(0, 0); };
+    let lenisStopped = false;
+    const keepTop = () => {
+      const l = window.__lenis;
+      if (l && !lenisStopped) { // Lenis exists: stop it, which also blocks native scrolling
+        lenisStopped = true;
+        l.scrollTo(0, { immediate: true, force: true });
+        l.stop();
+      }
+      if (window.scrollY > 0) {
+        if (l) l.scrollTo(0, { immediate: true, force: true });
+        else window.scrollTo(0, 0);
+      }
+    };
     let locked = true;
     htmlEl.setAttribute("data-lenis-prevent", "");
     window.addEventListener("wheel", stopInput, { passive: false });
@@ -115,6 +127,7 @@
       window.removeEventListener("touchmove", stopInput);
       window.removeEventListener("keydown", stopKeys);
       gsap.ticker.remove(keepTop);
+      if (window.__lenis && lenisStopped) window.__lenis.start();
     };
     setTimeout(unlock, 15000); // never leave the page locked
 

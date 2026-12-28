@@ -335,6 +335,7 @@ function initBarbaNavUpdate(data) {
 function initLenis() {
   if (lenis || !hasLenis) return;
   lenis = new Lenis({ autoRaf: true });
+  window.__lenis = lenis;
   if (hasScrollTrigger) lenis.on("scroll", ScrollTrigger.update);
 }
 gsap.registerPlugin(ScrollTrigger, SplitText);
