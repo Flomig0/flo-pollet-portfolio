@@ -28,16 +28,66 @@
     return x - Math.floor(x);
   };
 
-  // ---------- 1. hero title ----------
+  // ---------- 1. hero landing: logo, strip, title, growing carousel ----------
+  const LOGO_SVG =
+    '<svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
+    '<circle cx="60" cy="60" r="55" fill="none" stroke="currentColor" stroke-width="6"/>' +
+    '<text x="60" y="76" text-anchor="middle" font-family="inherit" font-weight="700" font-size="46" fill="currentColor" letter-spacing="-2">FP</text></svg>';
+
   function initHeroTitle() {
     const title = document.querySelector("[data-v2-title]");
     if (!title) return;
     const carousel = document.querySelector("[data-glass-intro]");
+    const header = title.closest("section");
+    const container = title.closest(".v2-header-container") || title.parentElement;
+    const root = document.documentElement;
 
-    if (reduced || introSeen || !window.SplitText) {
+    // the hero is one viewport tall: carousel = whatever the title block leaves, never below its old height
+    document.body.classList.add("v2-hero");
+    const css = document.createElement("style");
+    css.textContent =
+      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)));align-items:flex-end}" +
+      ".v2-hero .v2-header-container{position:relative;width:100%}" +
+      ".v2-hero [data-v2-title]{transform-origin:0 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
+      ".v2-logo{position:absolute;color:inherit;pointer-events:none}" +
+      ".v2-logo--small{top:44px;left:50%;width:44px;height:44px;margin-left:-22px}" +
+      ".v2-logo--big{position:fixed;left:50%;top:50%;width:92px;height:92px;margin:-46px 0 0 -46px;z-index:5}";
+    document.head.appendChild(css);
+
+    const natural = () => {
+      root.style.setProperty("--v2-car-final", "492px");
+      root.style.removeProperty("--v2-car-h");
+      const was = header.style.minHeight;
+      header.style.minHeight = "0px";
+      const h = header.offsetHeight;
+      header.style.minHeight = was;
+      return h;
+    };
+    const setFinal = () => {
+      const head = natural();
+      root.style.setProperty("--v2-car-final", Math.max(492, Math.round(window.innerHeight - head)) + "px");
+    };
+    setFinal();
+    let rt;
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(setFinal, 150); });
+
+    // placeholder logo (swap the SVG for the real mark whenever it exists)
+    const small = document.createElement("div");
+    small.className = "v2-logo v2-logo--small";
+    small.innerHTML = LOGO_SVG;
+    container.appendChild(small);
+
+    const instant = reduced || introSeen || !window.SplitText;
+    if (instant) {
       title.style.visibility = "visible";
       return;
     }
+    const big = document.createElement("div");
+    big.className = "v2-logo v2-logo--big";
+    big.innerHTML = LOGO_SVG;
+    document.body.appendChild(big);
+    gsap.set(small, { clipPath: "inset(100% 0 0 0)" });
+    gsap.set(big, { clipPath: "inset(100% 0 0 0)" });
 
     const colors = ["#CDCDCD", "#F3F3F3"];
     const original = getComputedStyle(title).color;
@@ -52,25 +102,50 @@
     gsap.set(split.chars, { yPercent: 110, autoAlpha: 0 });
     title.style.visibility = "visible";
 
-    let played = false;
-    const play = () => {
-      if (played) return;
-      played = true;
-      gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.55, ease: "expo.out", stagger: 0.03 });
-      gsap.fromTo(
-        split.chars,
-        { color: (i) => colors[i % colors.length] },
-        { color: original, duration: 0.3, ease: "power4.in", stagger: 0.04 }
-      );
-    };
+    // the title starts big (as wide as the screen allows) and settles to its normal size as the carousel grows
+    const widest = split.lines.reduce((m, l) => {
+      const last = l.querySelectorAll(".title-char");
+      const end = last.length ? last[last.length - 1].getBoundingClientRect().right : 0;
+      return Math.max(m, end - title.getBoundingClientRect().left);
+    }, 1);
+    const S = Math.max(1, Math.min(2.6, (window.innerWidth * 0.92) / widest));
+    root.style.setProperty("--v2-title-s", S.toFixed(3));
+    root.style.setProperty("--v2-grow", "0");
 
+    const done = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const onBeat = (b) => {
+      if (done[b]) return;
+      done[b] = 1;
+      if (b === 1) {
+        gsap.to(big, { clipPath: "inset(0% 0 0 0)", duration: 0.9, ease: "expo.out", delay: 0.15 });
+      } else if (b === 2) {
+        gsap.to(big, { clipPath: "inset(0 0 100% 0)", duration: 0.6, ease: "expo.inOut", onComplete: () => big.remove() });
+        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.6, ease: "expo.out", stagger: 0.03, delay: 0.25 });
+        gsap.fromTo(
+          split.chars,
+          { color: (i) => colors[i % colors.length] },
+          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.04, delay: 0.25 }
+        );
+      } else if (b === 3) {
+        gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.8, ease: "expo.out", delay: 0.5 });
+      } else if (b === 4) {
+        // the carousel has pushed the title up: letters overshoot a touch and settle
+        gsap.fromTo(
+          split.chars,
+          { y: 0 },
+          { keyframes: [{ y: -9, duration: 0.2, ease: "power2.out" }, { y: 0, duration: 0.7, ease: "elastic.out(1.1, 0.4)" }], stagger: 0.022 }
+        );
+      }
+    };
     if (carousel) {
       carousel.addEventListener("glassintro", (e) => {
-        if (e.detail && e.detail.beat >= 3) play();
+        const b = e.detail && e.detail.beat;
+        for (let k = 1; k <= b; k++) onBeat(k);
       });
-      setTimeout(play, 7500); // safety net if the carousel never starts
+      setTimeout(() => { for (let k = 1; k <= 4; k++) onBeat(k); root.style.removeProperty("--v2-grow"); }, 9000); // safety net
     } else {
-      play();
+      for (let k = 1; k <= 4; k++) onBeat(k);
+      root.style.removeProperty("--v2-grow");
     }
   }
 

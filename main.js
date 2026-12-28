@@ -1247,8 +1247,16 @@ async function initLiquidGlassCarousel() {
     let introSeen = false;
     try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
     const introMode = wrapper.hasAttribute("data-glass-intro") && !introSeen;
+    // Home V2 hero: the section is as tall as the viewport allows (--v2-car-final), the canvas keeps that
+    // size and hangs from the bottom, and the section itself grows during the intro (--v2-car-h)
+    const v2Hero = wrapper.hasAttribute("data-glass-intro") && !!document.querySelector("[data-v2-title]");
+    const growMode = v2Hero && introMode;
+    if (v2Hero) {
+      wrapper.style.height = "var(--v2-car-h, var(--v2-car-final, 492px))";
+      mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
+    }
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = 2.6;
+    const INTRO_SECONDS = growMode ? 4.8 : 2.6;
     let introStarted = !introMode;
     let introDone = !introMode;
     let introBeat = 0;
@@ -1278,12 +1286,19 @@ async function initLiquidGlassCarousel() {
         ease: "none",
         onStart: () => introEvent(1),
         onUpdate: () => {
-          if (introState.p >= 0.16) introEvent(2);
-          if (introState.p >= 0.5) introEvent(3);
+          if (growMode) {
+            if (introState.p >= 0.36) introEvent(2);
+            if (introState.p >= 0.58) introEvent(3);
+            if (introState.p >= 0.93) introEvent(4);
+          } else {
+            if (introState.p >= 0.16) introEvent(2);
+            if (introState.p >= 0.5) introEvent(3);
+          }
         },
         onComplete: () => {
           introState.p = 1;
           introEvent(3);
+          introEvent(4);
           try { sessionStorage.setItem("v2-intro-seen", "1"); } catch (e) {}
         },
       });
@@ -1296,7 +1311,34 @@ async function initLiquidGlassCarousel() {
     }
 
     // beat 1: the lens starts strongly bent and settles flat
+    const easeInOutQuart = (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2);
+    const STRIP = 0.3; // the strip is this share of the final carousel height
+    function growState() {
+      const g = clamp01((introState.p - 0.58) / 0.38);
+      return { gRaw: g, gE: easeInOutQuart(g) };
+    }
+    function applyGrowVars() {
+      const root = document.documentElement;
+      if (!growMode || introState.p >= 1) {
+        root.style.removeProperty("--v2-car-h");
+        root.style.removeProperty("--v2-grow");
+        return;
+      }
+      const { gE } = growState();
+      root.style.setProperty("--v2-car-h", (H * (STRIP + (1 - STRIP) * gE)).toFixed(1) + "px");
+      root.style.setProperty("--v2-grow", gE.toFixed(4));
+    }
     function applyIntroLens() {
+      if (growMode) {
+        const { gRaw, gE } = growState();
+        const k = 1 - easeOutExpo(clamp01(gRaw * 1.15));
+        const curH = H * (STRIP + (1 - STRIP) * gE);
+        lensUniforms.uCenter.value.set(0.5, curH / 2 / H);
+        lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 2.2 * k);
+        lensUniforms.uDispersion.value = lensDispersion * (1 + 6 * k);
+        lensUniforms.uRimTangential.value = (narrow ? lensRimWaveNarrow : lensRimWave) * (1 + 1.6 * k);
+        return;
+      }
       const k = 1 - easeOutExpo(clamp01(introState.p / 0.55));
       lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 3.4 * k);
       lensUniforms.uDispersion.value = lensDispersion * (1 + 9 * k);
@@ -1372,6 +1414,8 @@ async function initLiquidGlassCarousel() {
       const half = W / 2;
       const buffer = panelH;
       const visibleSrc = new Set();
+      const gl = growMode && introState.p < 1 ? growState() : null;
+      const sG = gl ? STRIP + (1 - STRIP) * gl.gE : 1;
 
       pool.forEach((p, poolIdx) => {
         const rep = Math.floor(poolIdx / total);
@@ -1384,8 +1428,8 @@ async function initLiquidGlassCarousel() {
         if (x > half + totalWidth) x -= totalWidth * repeats;
 
         const centerX = x;
-        const cullK = introState.p < 1 ? 2.2 : 1; // during the intro, cards beyond the edges join the fan
-        if (centerX < (-half - buffer) * cullK || centerX > (half + buffer) * cullK) {
+        const cullK = introState.p < 1 && !gl ? 2.2 : 1; // during the intro, cards beyond the edges join the fan
+        if (centerX * sG < (-half - buffer * sG) * cullK || centerX * sG > (half + buffer * sG) * cullK) {
           p.mesh.visible = false;
           return;
         }
@@ -1396,10 +1440,23 @@ async function initLiquidGlassCarousel() {
         let h = panelH * shrink;
         let w = src.aspect * panelH * shrink;
         let px = centerX;
+        let py = 0;
         let pz = 0;
         let rz = 0;
 
-        if (introState.p < 1) {
+        if (gl) {
+          // landing: a strip of small cards rises from the bottom edge, then every card grows up out of it
+          const rank = Math.min(Math.abs(centerX) / Math.max(1, slotWidth(i)), 8);
+          const hv = 0.45 + 0.55 * (((i * 37 + 11) % 10) / 9); // each card rises a different amount
+          const local = clamp01((introState.p - 0.02 - rank * 0.012) / 0.17);
+          const eR = easeOutExpo(local);
+          const gi = easeInOutQuart(clamp01((gl.gRaw - rank * 0.025) / 0.8));
+          const s = STRIP + (1 - STRIP) * gi;
+          h *= s;
+          w *= s;
+          px = centerX * sG;
+          py = -H / 2 + h / 2 - (1 - eR) * h * hv - (1 - eR) * 6;
+        } else if (introState.p < 1) {
           const hero = Math.abs(centerX) < slotWidth(i) / 2;
           if (hero) {
             // beat 1: the first image arrives on its own
@@ -1433,12 +1490,12 @@ async function initLiquidGlassCarousel() {
         }
 
         p.mesh.visible = true;
-        p.mesh.position.set(px, 0, pz);
+        p.mesh.position.set(px, py, pz);
         p.mesh.rotation.z = rz;
         p.mesh.scale.set(w, h, 1);
 
         const sx = px + W / 2;
-        const sy = H / 2;
+        const sy = H / 2 - py;
         panelRects.push({
           left: sx - w / 2,
           right: sx + w / 2,
@@ -1690,7 +1747,11 @@ async function initLiquidGlassCarousel() {
         maybeStartIntro(now);
         lastInput = now; // no drifting until the intro is over
         applyIntroLens();
-        if (introState.p >= 1) introDone = true;
+        applyGrowVars();
+        if (introState.p >= 1) {
+          introDone = true;
+          lensUniforms.uCenter.value.set(0.5, 0.5);
+        }
       }
 
       layout();
