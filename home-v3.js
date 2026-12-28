@@ -996,11 +996,56 @@
     });
   }
 
+  // Closing section A ("Currently at Nespresso"). Hovering the big word reveals the workshop photo from behind a mask
+  // (clip-path wipe, bottom to top, ease-out), and it leaves the same way, upwards. The photo follows the cursor with
+  // a soft lag. Touch screens and phones have no hover, so there the photo simply sits under the word.
+  function initClosing() {
+    const link = document.querySelector("[data-close-a-link]");
+    const photo = link && link.querySelector("[data-close-a-photo]");
+    if (!link || !photo) return;
+    const img = photo.querySelector("img");
+    if (!window.matchMedia("(hover: hover) and (min-width: 768px)").matches) {
+      gsap.set(photo, { position: "relative", left: "auto", top: "auto", width: "100%", aspectRatio: "4 / 3", clipPath: "none", marginTop: "1.25rem" });
+      return;
+    }
+    const HIDDEN = "inset(100% 0% 0% 0%)";
+    const SHOWN = "inset(0% 0% 0% 0%)";
+    const GONE = "inset(0% 0% 100% 0%)";
+    gsap.set(photo, { clipPath: HIDDEN });
+    const xTo = gsap.quickTo(photo, "x", { duration: 0.7, ease: "power3.out" });
+    const yTo = gsap.quickTo(photo, "y", { duration: 0.7, ease: "power3.out" });
+    const spot = (e) => {
+      const r = link.getBoundingClientRect();
+      const w = photo.offsetWidth;
+      const h = photo.offsetHeight;
+      return {
+        x: Math.max(0, Math.min(r.width - w, e.clientX - r.left - w / 2)),
+        y: Math.max(-h * 0.3, Math.min(r.height - h * 0.7, e.clientY - r.top - h / 2)),
+      };
+    };
+    link.addEventListener("mouseenter", (e) => {
+      const p = spot(e);
+      gsap.killTweensOf(photo, "clipPath");
+      gsap.set(photo, { x: p.x, y: p.y, clipPath: HIDDEN });
+      gsap.to(photo, { clipPath: SHOWN, duration: 0.9, ease: "expo.out" });
+      if (img) gsap.fromTo(img, { scale: 1.2 }, { scale: 1, duration: 1.1, ease: "expo.out", overwrite: true });
+    });
+    link.addEventListener("mousemove", (e) => {
+      const p = spot(e);
+      xTo(p.x);
+      yTo(p.y);
+    });
+    link.addEventListener("mouseleave", () => {
+      gsap.to(photo, { clipPath: GONE, duration: 0.6, ease: "power3.out", overwrite: "auto", onComplete: () => gsap.set(photo, { clipPath: HIDDEN }) });
+    });
+  }
+
   function start() {
     try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); }
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
     try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
+    try { initClosing(); } catch (e) { console.warn("home-v3 closing", e); }
     ScrollTrigger.refresh();
   }
 
