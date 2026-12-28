@@ -907,9 +907,30 @@
     });
   }
 
+  // Project card hover. The Webflow hover interaction was built on the original Home and points at that page's
+  // element ids, so on a duplicated page it finds nothing. Same animation here: the arrow button scales 0 -> 1
+  // (0.3s) and the picture scales 1 -> 1.05 (0.2s), reversing on mouse leave.
+  function initProjectHover() {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    document.querySelectorAll(".home-projects_project-1, .home-projects_project-2").forEach((card) => {
+      const arrow = card.querySelector(".home-projects_button-icon");
+      const imgs = card.querySelectorAll("img.image-parallax");
+      if (arrow) gsap.set(arrow, { scale: 0, transformOrigin: "50% 50%" });
+      card.addEventListener("mouseenter", () => {
+        if (arrow) gsap.to(arrow, { scale: 1, duration: 0.3, ease: "power2.out", overwrite: true });
+        if (imgs.length) gsap.to(imgs, { scale: 1.05, duration: 0.2, ease: "power1.out", overwrite: "auto" });
+      });
+      card.addEventListener("mouseleave", () => {
+        if (arrow) gsap.to(arrow, { scale: 0, duration: 0.25, ease: "power2.in", overwrite: true });
+        if (imgs.length) gsap.to(imgs, { scale: 1, duration: 0.3, ease: "power2.out", overwrite: "auto" });
+      });
+    });
+  }
+
   function start() {
     try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); }
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
+    try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
     ScrollTrigger.refresh();
   }
 
