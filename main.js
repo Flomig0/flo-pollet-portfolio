@@ -1964,11 +1964,11 @@ function initShowreel() {
 
     const mobile = window.matchMedia("(max-width: 767px)");
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    // inside the collage the video never autoplays: poster first, and the play button only shows once the reel has opened up
+    // inside the collage the film plays from the start (it is drawn in WebGL on the card); only the play button waits for the open frame
     const gated = !!root.closest("[data-v2-reel]");
-    let userPaused = reduced.matches || gated; // reduced motion (or the collage) = start paused
+    let userPaused = reduced.matches; // reduced motion = start paused
     let inView = false;
-    const gateOpen = () => !gated || root.dataset.gate === "open";
+    const gateOpen = () => true;
 
     video.muted = true;
 

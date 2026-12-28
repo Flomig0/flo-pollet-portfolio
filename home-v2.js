@@ -299,6 +299,7 @@
       rmesh.visible = false;
       scene.add(rmesh);
       const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, mix: 0, op: 0 };
+      let texA = null;
       let texB = null;
       let vtex = null;
       let loaded = 0;
@@ -309,6 +310,7 @@
           rmat.uniforms[slot].value = tex;
           rmat.uniforms[imgKey].value = tex.image.width / tex.image.height;
           if (slot === "uTexB") texB = tex;
+          else texA = tex;
           if (++loaded === 2) st.ready = true;
         });
       if (posterA) load(posterA, "uTexA", "uImgA");
@@ -323,17 +325,27 @@
           if (!rmesh.visible) return;
           const u = rmat.uniforms;
           // once the film is playing, the sheet shows it instead of the still
-          const playing = !reelVideo.paused && reelVideo.readyState >= 2 && reelVideo.videoWidth > 0;
-          if (playing) {
+          const filmReady = reelVideo.readyState >= 2 && reelVideo.videoWidth > 0 && (reelVideo.currentTime > 0 || !reelVideo.paused);
+          if (filmReady) {
+            // the film is on the sheet from the start (card and full frame); the stills are only the fallback until the first frame arrives
             if (!vtex) {
               vtex = new THREE.VideoTexture(reelVideo);
               vtex.colorSpace = THREE.SRGBColorSpace;
             }
+            const ratio = reelVideo.videoWidth / reelVideo.videoHeight;
+            u.uTexA.value = vtex;
             u.uTexB.value = vtex;
-            u.uImgB.value = reelVideo.videoWidth / reelVideo.videoHeight;
-          } else if (texB) {
-            u.uTexB.value = texB;
-            u.uImgB.value = texB.image.width / texB.image.height;
+            u.uImgA.value = ratio;
+            u.uImgB.value = ratio;
+          } else {
+            if (texA) {
+              u.uTexA.value = texA;
+              u.uImgA.value = texA.image.width / texA.image.height;
+            }
+            if (texB) {
+              u.uTexB.value = texB;
+              u.uImgB.value = texB.image.width / texB.image.height;
+            }
           }
           u.uSize.value.set(st.w, st.h);
           u.uMix.value = st.mix;
@@ -577,6 +589,7 @@
           reelW = W;
           reelH = H;
           reelVid = reel.querySelector("video");
+          if (reelVid) reelVid.preload = "auto";
           ss = Math.max(h / H, w / W);
           cropX = ((1 - Math.min(1, w / (W * ss))) / 2) * 100;
           cropY = ((1 - Math.min(1, h / (H * ss))) / 2) * 100;
