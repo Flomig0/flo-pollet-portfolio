@@ -1234,7 +1234,7 @@ async function initLiquidGlassCarousel() {
               transformed.x += uRip * 0.035 * sin(uv.y * 3.14159) * cos(uPh * 1.7);
               transformed.y -= abs(uRip) * 0.05 * bw;
               // scroll drag: the bottom edge bows inward (up) in the middle while scrolling down, outward when scrolling up (the canvas clips outward)
-              transformed.y += uSB * 0.1 * sin(uv.x * 3.14159) * pow(1.0 - uv.y, 1.2);
+              transformed.y += uSB * 0.07 * sin(uv.x * 3.14159) * pow(1.0 - uv.y, 1.2);
             `);
           sh.fragmentShader = sh.fragmentShader
             .replace("#include <common>", "#include <common>\nuniform float uCornerPx;\nvarying vec2 vQ;\nvarying vec2 vSz;")
