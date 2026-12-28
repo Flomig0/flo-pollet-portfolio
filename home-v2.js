@@ -401,9 +401,8 @@
         const ratio = [1.0, 1.1, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25];
         const hs = [];
         ratio.slice(0, N_PRINTS).forEach((r, k) => hs.push(Math.max(w * r, k ? hs[k - 1] - peek : 0)));
-        const topN = vh - hs[N_PRINTS - 1] * 0.85; // the newest print bleeds off the bottom, so there is never a gap
-        const tops = hs.map((_, k) => topN - (N_PRINTS - 1 - k) * peek);
-        const lift = vh * 0.16; // the pile starts lower and drifts up as you scroll
+        // every print arrives at the bottom edge (bleeding off it, so there is never a gap) and each newer one pushes the older ones up by 'peek'
+        const base = hs.map((h) => vh - h * 0.85);
         cards.forEach((card, k) => {
           card.style.width = Math.round(w) + "px";
           card.style.height = Math.round(hs[k]) + "px";
@@ -438,24 +437,33 @@
 
         // --- one function draws every frame from the scroll progress p (0..1)
         apply = (p) => {
-          const lf = lift * (1 - clamp01(p / 0.8));
+          const es = cards.map((_, k) => outCubic(clamp01((p - win[k][0]) / (win[k][1] - win[k][0]))));
+          const reelT = clamp01((p - RA[0]) / (RA[1] - RA[0]));
+          const reelE = outCubic(reelT);
+          // how far each print has been pushed up by the newer ones
+          let push = peek * reelE;
+          const off = new Array(cards.length);
+          for (let k = cards.length - 1; k >= 0; k--) {
+            off[k] = push;
+            push += peek * es[k];
+          }
           cards.forEach((card, k) => {
             const t = clamp01((p - win[k][0]) / (win[k][1] - win[k][0]));
-            const e = outCubic(t);
-            const yRest = tops[k] + hs[k] / 2 - vh / 2;
+            const e = es[k];
+            const yRest = base[k] - off[k] + hs[k] / 2 - vh / 2;
             const yFrom = vh + 30 + hs[k] / 2 - vh / 2;
-            gsap.set(card, { y: lerp(yFrom, yRest, e) + lf, autoAlpha: t > 0 ? 1 : 0, zIndex: k + 1 });
+            gsap.set(card, { y: lerp(yFrom, yRest, e), autoAlpha: t > 0 ? 1 : 0, zIndex: k + 1 });
             const [bd, brx, bry] = BENDS[k % BENDS.length];
             states[k].bend = bd * (1 - e);
             states[k].rx = brx * (1 - e);
             states[k].ry = bry * (1 - e);
           });
           if (reel && reelInfo) {
-            const t = clamp01((p - RA[0]) / (RA[1] - RA[0]));
-            const e = outCubic(t);
+            const t = reelT;
+            const e = reelE;
             const x2 = inOut(clamp01((p - XA) / (1 - XA)));
             const yFrom = vh + 30 + reelInfo.rh / 2 - vh / 2;
-            const y = lerp(lerp(yFrom, reelInfo.yRest, e) + lf, 0, x2);
+            const y = lerp(lerp(yFrom, reelInfo.yRest, e), 0, x2);
             const sc = lerp(reelInfo.ss, 1, x2);
             const c = lerp(reelInfo.crop, 0, x2).toFixed(2);
             const rad = (cornerPx() / sc).toFixed(2);
