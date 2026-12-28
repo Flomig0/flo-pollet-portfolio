@@ -65,8 +65,8 @@
       ".v2-logo{color:inherit;pointer-events:none}" +
       ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
       ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}" +
-      // phone mockups (375): title 36px and 24px above the carousel like Home V1, logo 32px above the title, bio text starts ~48px under the carousel
-      "@media (max-width:767px){.v2-hero [data-v2-title]{font-size:36px}.v2-hero .v2-header-container{padding-bottom:24px}.v2-hero .v2-logo--small{height:62px;margin-bottom:32px}.v2-hero .home-bio_container{padding-top:40px}}";
+      // phone mockups (375): title 36px and 24px above the carousel like Home V1, logo 32px above the title, bio text starts ~88px under the carousel
+      "@media (max-width:767px){.v2-hero [data-v2-title]{font-size:36px}.v2-hero .v2-header-container{padding-bottom:24px}.v2-hero .v2-logo--small{height:62px;margin-bottom:32px}.v2-hero .home-bio_container{padding-top:80px}}";
     document.head.appendChild(css);
 
     const setFinal = () => {
@@ -707,7 +707,8 @@
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
         // the first print waits just below the bottom edge at the start of the pin, so it only shows up once the text has been read (FIRST_TOP: 1 = right at the edge)
         const FIRST_TOP = 1.0;
-        const top0s = vh * FIRST_TOP + 12;
+        // phone mockup: the first print sits right under the text (16px) and then closes in on it as the pile rises faster than the text
+        const top0s = mobile ? X * vh + textH + 16 : vh * FIRST_TOP + 12;
         const n = cards.length + (reel ? 1 : 0);
         // the cards form a simple vertical column (like a flex box, GAP between them); the column rises with the scroll and each card pushes the one above it up and out
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
