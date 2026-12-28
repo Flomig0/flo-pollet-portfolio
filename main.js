@@ -1,0 +1,2565 @@
+
+
+// =====================================================
+// Barba Page Transition
+// =====================================================
+// -----------------------------------------
+// OSMO PAGE TRANSITION BOILERPLATE
+// -----------------------------------------
+
+gsap.registerPlugin(CustomEase);
+
+history.scrollRestoration = "manual";
+
+let lenis = null;
+let nextPage = document;
+let onceFunctionsInitialized = false;
+
+const hasLenis = typeof window.Lenis !== "undefined";
+const hasScrollTrigger = typeof window.ScrollTrigger !== "undefined";
+
+const rmMQ = window.matchMedia("(prefers-reduced-motion: reduce)");
+let reducedMotion = rmMQ.matches;
+rmMQ.addEventListener?.("change", e => (reducedMotion = e.matches));
+rmMQ.addListener?.(e => (reducedMotion = e.matches)); 
+
+const has = (s) => !!nextPage.querySelector(s);
+
+let staggerDefault = 0.05;
+let durationDefault = 0.6;
+
+CustomEase.create("osmo", "0.625, 0.05, 0, 1");
+gsap.defaults({ ease: "osmo", duration: durationDefault });
+
+
+
+// -----------------------------------------
+// FUNCTION REGISTRY
+// -----------------------------------------
+
+function initOnceFunctions() {
+  initLenis();
+  if (onceFunctionsInitialized) return;
+  onceFunctionsInitialized = true;
+  
+  // Runs once on first load
+  // if (has('[data-something]')) initSomething();
+}
+
+function initBeforeEnterFunctions(next) {
+  nextPage = next || document;
+  
+  // Runs before the enter animation
+  // if (has('[data-something]')) initSomething();
+}
+
+function resetWebflow(data) {
+  const dom = new DOMParser().parseFromString(data.next.html, "text/html");
+  const pageId = dom.documentElement.getAttribute("data-wf-page");
+  if (pageId) document.documentElement.setAttribute("data-wf-page", pageId);
+
+  if (window.Webflow) {
+    window.Webflow.destroy();
+    window.Webflow.ready();
+    const ix2 = window.Webflow.require && window.Webflow.require("ix2");
+    if (ix2) ix2.init();
+    document.dispatchEvent(new Event("readystatechange"));
+  }
+}
+
+let firstEnterDone = false;
+
+function initAfterEnterFunctions(data) {
+  nextPage = data.next.container || document;
+    // the first load is already initialised by the call at the bottom of the file
+  if (!firstEnterDone) {
+    firstEnterDone = true;
+    return;
+  }
+
+  resetWebflow(data); // Webflow first, so its starting states exist
+  initAll();          // then your page scripts
+
+  document.fonts.ready.then(() => {
+    if (hasScrollTrigger) ScrollTrigger.refresh();
+  });
+
+  requestAnimationFrame(() => {
+    if (lenis) lenis.resize();
+    if (hasScrollTrigger) ScrollTrigger.refresh();
+    window.dispatchEvent(new Event("resize")); // Webflow scroll animations re-measure on resize
+  });
+}
+
+// -----------------------------------------
+// PAGE TRANSITIONS
+// -----------------------------------------
+
+// Wipe timing (seconds): change these to tweak the transition
+const wipe = {
+  cover: 0.8,  // panel slides up to cover the screen
+  hold: 0.1,   // pause while the screen is fully covered
+  reveal: 1,   // panel continues up to reveal the new page
+};
+
+// How long the wipe waits for the menu to close (seconds).
+// The menu's close animation is 0.7s, so 0.75 starts the wipe right after it finishes.
+const navCloseWait = 0.2;
+let pendingNavDelay = 0;
+
+function runPageOnceAnimation(next) {
+  const tl = gsap.timeline();
+
+  tl.call(() => {
+    resetPage(next);
+  }, null, 0);
+
+  return tl;
+}
+
+function runPageLeaveAnimation(current, next) {
+  const transitionPanel = document.querySelector("[data-transition-panel]");
+  const navDelay = pendingNavDelay;
+
+  const tl = gsap.timeline({
+    onComplete: () => { current.remove(); }
+  });
+
+  if (reducedMotion || !transitionPanel) {
+    // Immediate swap if the user prefers reduced motion
+    return tl.set(current, { autoAlpha: 0 });
+  }
+
+  tl.set(transitionPanel, { autoAlpha: 1 }, 0);
+  tl.set(next, { autoAlpha: 0 }, 0);
+
+  tl.fromTo(transitionPanel,
+    { yPercent: 0 },
+    { yPercent: -100, duration: wipe.cover },
+    navDelay
+  );
+
+  tl.fromTo(current,
+    { y: "0vh" },
+    { y: "-15vh", duration: wipe.cover },
+    navDelay
+  );
+
+  return tl;
+}
+
+function runPageEnterAnimation(next) {
+  const transitionPanel = document.querySelector("[data-transition-panel]");
+  const navDelay = pendingNavDelay;
+  const tl = gsap.timeline();
+
+  if (reducedMotion || !transitionPanel) {
+    tl.set(next, { autoAlpha: 1 });
+    tl.add("pageReady");
+    tl.call(resetPage, [next], "pageReady");
+    return new Promise(resolve => tl.call(resolve, null, "pageReady"));
+  }
+
+  // the reveal starts once the menu has closed and the panel has covered the screen
+  tl.add("startEnter", navDelay + wipe.cover + wipe.hold);
+
+  tl.set(next, { autoAlpha: 1 }, "startEnter");
+
+  tl.fromTo(transitionPanel,
+    { yPercent: -100 },
+    {
+      yPercent: -200,
+      duration: wipe.reveal,
+      overwrite: "auto",
+      immediateRender: false
+    },
+    "startEnter"
+  );
+
+  tl.set(transitionPanel, { autoAlpha: 0 }, ">");
+
+  tl.from(next, { y: "15vh", duration: wipe.reveal }, "startEnter");
+
+  tl.add("pageReady");
+  tl.call(resetPage, [next], "pageReady");
+
+  return new Promise(resolve => {
+    tl.call(resolve, null, "pageReady");
+  });
+}
+
+
+// -----------------------------------------
+// BARBA HOOKS + INIT
+// -----------------------------------------
+
+barba.hooks.afterEnter(data => {
+  initAfterEnterFunctions(data);
+  if (lenis) {
+    lenis.resize();
+    if (!window.__introLock) lenis.start();
+  }
+});
+barba.hooks.beforeLeave(() => {
+  const nav = document.querySelector("[data-navigation-status]");
+  const wasOpen = !!nav && nav.getAttribute("data-navigation-status") === "active";
+
+  if (wasOpen) nav.setAttribute("data-navigation-status", "not-active");
+
+  // the wipe (leave and enter) waits for the menu to close; no wait if the menu was already closed
+  pendingNavDelay = wasOpen && !reducedMotion ? navCloseWait : 0;
+});
+
+barba.init({
+  debug: false, // Set to 'false' in production
+  timeout: 7000,
+  preventRunning: true,
+  transitions: [
+    {
+      name: "default",
+      sync: true,
+      
+      // First load
+      async once(data) {
+        initOnceFunctions();
+
+        return runPageOnceAnimation(data.next.container);
+      },
+
+      // Current page leaves
+      async leave(data) {
+        return runPageLeaveAnimation(data.current.container, data.next.container);
+      },
+
+      // New page enters
+      async enter(data) {
+        return runPageEnterAnimation(data.next.container);
+      }
+    }
+  ],
+});
+
+
+
+// -----------------------------------------
+// GENERIC + HELPERS
+// -----------------------------------------
+
+const themeConfig = {
+  light: {
+    nav: "dark",
+    transition: "light"
+  },
+  dark: {
+    nav: "light",
+    transition: "dark"
+  }
+};
+
+function applyThemeFrom(container) {
+  const pageTheme = container?.dataset?.pageTheme || "light";
+  const config = themeConfig[pageTheme] || themeConfig.light;
+  
+  document.body.dataset.pageTheme = pageTheme;
+  const transitionEl = document.querySelector('[data-theme-transition]');
+  if (transitionEl) {
+    transitionEl.dataset.themeTransition = config.transition;
+  }
+
+  const nav = document.querySelector('[data-theme-nav]');
+  if (nav) {
+    nav.dataset.themeNav = config.nav;
+  }
+}
+
+function resetPage(container) {
+  window.scrollTo(0, 0);
+  gsap.set(container, { clearProps: "position,top,left,right,transform" });
+
+  if (lenis) {
+    lenis.resize();
+    lenis.scrollTo(0, { immediate: true, force: true });
+    lenis.start();
+  }
+}
+
+function debounceOnWidthChange(fn, ms) {
+  let last = innerWidth,
+    timer;
+  return function (...args) {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (innerWidth !== last) {
+        last = innerWidth;
+        fn.apply(this, args);
+      }
+    }, ms);
+  };
+}
+
+function initBarbaNavUpdate(data) {
+  var tpl = document.createElement('template');
+  tpl.innerHTML = data.next.html.trim();
+  var nextNodes = tpl.content.querySelectorAll('[data-barba-update]');
+  var currentNodes = document.querySelectorAll('nav [data-barba-update]');
+
+  currentNodes.forEach(function (curr, index) {
+    var next = nextNodes[index];
+    if (!next) return;
+
+    // Aria-current sync
+    var newStatus = next.getAttribute('aria-current');
+    if (newStatus !== null) {
+      curr.setAttribute('aria-current', newStatus);
+    } else {
+      curr.removeAttribute('aria-current');
+    }
+
+    // Class list sync
+    var newClassList = next.getAttribute('class') || '';
+    curr.setAttribute('class', newClassList);
+  });
+}
+
+
+
+// -----------------------------------------
+// YOUR FUNCTIONS GO BELOW HERE
+// -----------------------------------------
+
+
+// =====================================================
+// Smooth Scroll setup
+// =====================================================
+
+function initLenis() {
+  if (lenis || !hasLenis) return;
+  lenis = new Lenis({ autoRaf: true });
+  if (hasScrollTrigger) lenis.on("scroll", ScrollTrigger.update);
+}
+gsap.registerPlugin(ScrollTrigger, SplitText);
+
+// =====================================================
+// Testimonials
+// =====================================================
+function initLineRevealTestimonials() {
+  const wraps = document.querySelectorAll("[data-testimonial-wrap]");
+  if (!wraps.length) return;
+
+  const imageClipHidden = "circle(0% at 50% 50%)";
+  const imageClipVisible = "circle(50% at 50% 50%)";
+
+  wraps.forEach((wrap) => {
+    const list = wrap.querySelector("[data-testimonial-list]");
+    if (!list) return;
+
+    const items = Array.from(list.querySelectorAll("[data-testimonial-item]"));
+    if (!items.length) return;
+
+    const btnPrev = wrap.querySelector("[data-prev]");
+    const btnNext = wrap.querySelector("[data-next]");
+    const elCurrent = wrap.querySelector("[data-current]");
+    const elTotal = wrap.querySelector("[data-total]");
+
+    if (elTotal) elTotal.textContent = String(items.length);
+
+    let activeIndex = 0;
+    let isAnimating = false;
+    let reduceMotion = false;
+
+    const autoplayEnabled = wrap.getAttribute("data-autoplay") === "true";
+    const autoplayDuration = parseInt(wrap.getAttribute("data-autoplay-duration"), 10) || 4000;
+
+    let autoplayCall = null;
+    let isInView = true;
+
+    const slides = items.map((item) => ({
+      item,
+      image: item.querySelector("[data-testimonial-img]"),
+
+      splitTargets: [
+        item.querySelector("[data-testimonial-text]"),
+        ...item.querySelectorAll("[data-testimonial-split]"),
+      ].filter(Boolean),
+
+      splitInstances: [],
+
+      getLines() {
+        return this.splitInstances.flatMap((instance) => instance.lines);
+      },
+    }));
+
+    function setSlideState(slideIndex, isActive) {
+      const { item } = slides[slideIndex];
+      item.classList.toggle("is--active", isActive);
+      item.setAttribute("aria-hidden", String(!isActive));
+      gsap.set(item, {
+        autoAlpha: isActive ? 1 : 0,
+        pointerEvents: isActive ? "auto" : "none",
+      });
+    }
+
+    function updateCounter() {
+      if (elCurrent) elCurrent.textContent = String(activeIndex + 1);
+    }
+
+    function startAutoplay() {
+      if (!autoplayEnabled) return;
+      if (autoplayCall) autoplayCall.kill();
+
+      autoplayCall = gsap.delayedCall(autoplayDuration / 1000, () => {
+        if (!isInView || isAnimating) {
+          startAutoplay();
+          return;
+        }
+        goTo((activeIndex + 1) % slides.length);
+        startAutoplay();
+      });
+    }
+
+    function pauseAutoplay() {
+      if (autoplayCall) autoplayCall.pause();
+    }
+
+    function resumeAutoplay() {
+      if (!autoplayEnabled) return;
+      if (!autoplayCall) startAutoplay();
+      else autoplayCall.resume();
+    }
+
+    function resetAutoplay() {
+      if (!autoplayEnabled) return;
+      startAutoplay();
+    }
+
+    // Set initial state
+    slides.forEach((_, i) => setSlideState(i, i === activeIndex));
+    updateCounter();
+
+    // Handle reduced motion preference
+    gsap.matchMedia().add({ reduce: "(prefers-reduced-motion: reduce)" }, (context) => {
+      reduceMotion = context.conditions.reduce;
+    });
+
+    // Create SplitText instances
+    slides.forEach((slide, slideIndex) => {
+      slide.splitInstances = slide.splitTargets.map((el) =>
+        SplitText.create(el, {
+          type: "lines",
+          mask: "lines",
+          linesClass: "text-line",
+          autoSplit: true,
+          onSplit(self) {
+            if (reduceMotion) return;
+
+            const isActive = slideIndex === activeIndex;
+            gsap.set(self.lines, { yPercent: isActive ? 0 : 110 });
+
+            if (slide.image) {
+              gsap.set(slide.image, {
+                clipPath: isActive ? imageClipVisible : imageClipHidden,
+              });
+            }
+          },
+        })
+      );
+    });
+
+    function goTo(nextIndex) {
+      if (isAnimating || nextIndex === activeIndex) return;
+      isAnimating = true;
+
+      const outgoingSlide = slides[activeIndex];
+      const incomingSlide = slides[nextIndex];
+
+      const tl = gsap.timeline({
+        onComplete: () => {
+          setSlideState(activeIndex, false);
+          setSlideState(nextIndex, true);
+          activeIndex = nextIndex;
+          updateCounter();
+          isAnimating = false;
+        },
+      });
+
+      if (reduceMotion) {
+        tl.to(outgoingSlide.item, { autoAlpha: 0, duration: 0.4, ease: "power2" }, 0)
+          .fromTo(incomingSlide.item, { autoAlpha: 0 }, {
+            autoAlpha: 1,
+            duration: 0.4,
+            ease: "power2"
+          }, 0);
+        return;
+      }
+
+      const outgoingLines = outgoingSlide.getLines();
+      const incomingLines = incomingSlide.getLines();
+
+      gsap.set(incomingSlide.item, { autoAlpha: 1, pointerEvents: "auto" });
+      gsap.set(incomingLines, { yPercent: 110 });
+
+      if (outgoingSlide.image) gsap.set(outgoingSlide.image, { clipPath: imageClipVisible });
+
+      tl.to(outgoingLines, {
+        yPercent: -110,
+        duration: 0.6,
+        ease: "power4.inOut",
+        stagger: { amount: 0.25 },
+      }, 0);
+
+      if (outgoingSlide.image) {
+        tl.to(outgoingSlide.image, {
+          clipPath: imageClipHidden,
+          duration: 0.6,
+          ease: "power4.inOut",
+        }, 0);
+      }
+
+      tl.to(incomingLines, {
+        yPercent: 0,
+        duration: 0.7,
+        ease: "power4.inOut",
+        stagger: { amount: 0.4 },
+      }, ">-=0.3");
+
+      if (incomingSlide.image) {
+        tl.fromTo(incomingSlide.image, {
+          clipPath: imageClipHidden,
+        }, {
+          clipPath: imageClipVisible,
+          duration: 0.75,
+          ease: "power4.inOut",
+        }, "<");
+      }
+
+      tl.set(outgoingSlide.item, { autoAlpha: 0 }, ">");
+    }
+
+    // Start autoplay on the wrap (only works if data-autoplay is "true")
+    startAutoplay();
+
+    if (btnNext) {
+      btnNext.addEventListener("click", () => {
+        resetAutoplay();
+        goTo((activeIndex + 1) % slides.length);
+      });
+    }
+
+    if (btnPrev) {
+      btnPrev.addEventListener("click", () => {
+        resetAutoplay();
+        goTo((activeIndex - 1 + slides.length) % slides.length);
+      });
+    }
+
+    function onKeyDown(e) {
+      if (!isInView) return;
+
+      // Don't hijack arrow keys while the user is typing
+      const t = e.target;
+      const isTypingTarget =
+        t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (isTypingTarget) return;
+
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        resetAutoplay();
+        goTo((activeIndex + 1) % slides.length);
+      }
+
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        resetAutoplay();
+        goTo((activeIndex - 1 + slides.length) % slides.length);
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+
+    // Enable/disable keyboard + autoplay depending on scroll position
+    ScrollTrigger.create({
+      trigger: wrap,
+      start: "top bottom",
+      end: "bottom top",
+      onEnter: () => {
+        isInView = true;
+        resumeAutoplay();
+      },
+      onEnterBack: () => {
+        isInView = true;
+        resumeAutoplay();
+      },
+      onLeave: () => {
+        isInView = false;
+        pauseAutoplay();
+      },
+      onLeaveBack: () => {
+        isInView = false;
+        pauseAutoplay();
+      },
+    });
+  });
+}
+
+// =====================================================
+// Text line reveals
+// =====================================================
+function initSelectedTextReveals() {
+  const elements = document.querySelectorAll("[data-text-reveal='true']");
+  if (!elements.length) return;
+
+  const mm = gsap.matchMedia();
+
+  mm.add(
+    {
+      reduceMotion: "(prefers-reduced-motion: reduce)",
+      noPreference: "(prefers-reduced-motion: no-preference)",
+    },
+    (context) => {
+      const { reduceMotion, noPreference } = context.conditions;
+
+      // Respect the user's motion preferences
+      if (reduceMotion) return;
+
+      elements.forEach((el) => {
+        SplitText.create(el, {
+          type: "lines",
+          mask: "lines",
+          linesClass: "text-line",
+          autoSplit: true,
+
+          onSplit(self) {
+            if (!noPreference) return;
+
+            return gsap.from(self.lines, {
+              yPercent: 110,
+              duration: 0.8,
+              ease: "power3.out",
+              stagger: 0.08,
+              scrollTrigger: {
+                trigger: el,
+                start: "top 85%",
+                once: true,
+              },
+            });
+          },
+        });
+      });
+    }
+  );
+}
+
+// =====================================================
+// Image parallax
+// =====================================================
+function initImageParallax() {
+  const images = document.querySelectorAll(".image-parallax");
+  if (!images.length) return;
+
+  gsap.matchMedia().add("(prefers-reduced-motion: no-preference)", () => {
+    images.forEach((image) => {
+      const container = image.parentElement;
+      if (!container) return;
+
+      gsap.to(image, {
+        yPercent: -9,
+        ease: "none",
+        scrollTrigger: {
+          trigger: container,
+          start: "top bottom",
+          end: "bottom top",
+          scrub: 0.5,
+          invalidateOnRefresh: true,
+        },
+      });
+    });
+  });
+
+  ScrollTrigger.refresh();
+}
+
+// =====================================================
+// Title reveal
+// =====================================================
+function initTitleReveal() {
+  const titles = document.querySelectorAll("[data-title-reveal='true']");
+  if (!titles.length) return;
+
+  const colors = [
+    "#CDCDCD", // Accent 1
+    "#F3F3F3", // Accent 2
+  ];
+
+  const mm = gsap.matchMedia();
+
+  mm.add("(prefers-reduced-motion: no-preference)", () => {
+    titles.forEach((title) => {
+      const originalColor = getComputedStyle(title).color;
+
+      SplitText.create(title, {
+        type: "chars",
+        mask: "chars",
+        charsClass: "title-char",
+        autoSplit: true,
+
+        onSplit(self) {
+          const tl = gsap.timeline({
+            scrollTrigger: {
+              trigger: title,
+              start: "top 85%", // plays when the title's top reaches 85% down the viewport
+              once: true,
+            },
+          });
+
+          // Letter movement + opacity
+          tl.fromTo(
+            self.chars,
+            { yPercent: 100, autoAlpha: 0 },
+            {
+              yPercent: 0,
+              autoAlpha: 1,
+              duration: 0.5,
+              ease: "power4.out",
+              stagger: 0.05,
+            },
+            0.2
+          );
+
+          // Colour reveal, then back to the original colour
+          tl.fromTo(
+            self.chars,
+            { color: (i) => colors[i % colors.length] },
+            {
+              color: originalColor,
+              duration: 0.2,
+              ease: "power4.in",
+              stagger: 0.05,
+            },
+            0.2
+          );
+
+          return tl;
+        },
+      });
+    });
+  });
+}
+
+// =====================================================
+// Liquid glass carousel (autoplay on all breakpoints + drag, images and videos)
+// =====================================================
+async function initLiquidGlassCarousel() {
+
+  const wrappers = document.querySelectorAll("[data-glass-carousel]");
+  if (!wrappers.length) return;
+
+  const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
+
+  // ================= SETTINGS =================
+  const panelHeight = 1; // 1 is the full height of the section
+  const panelGap = 10; // px between images
+  const wheel = "horizontal"; // "horizontal" | "all" | "off"
+
+  // Autoplay (all breakpoints)
+  const autoplay = true;
+  const autoplaySpeed = 2; // px per frame at 60fps, higher is faster
+  const autoplayDelay = 2000; // ms without interaction before it starts drifting again
+  const autoplayPauseOnHover = false; // true = pause while the mouse is over the section
+
+  // Oval size
+  const lensWidth = 1;
+  const lensHeight = 0.6;
+  const lensRotation = 90; // degrees
+  const lensWidthNarrow = 3; // the same three, below 768px
+  const lensHeightNarrow = 0.65;
+  const lensRotationNarrow = 90;
+  const lensZoomNarrow = 0.12; // mobile magnification, 0 = flat
+  const lensRimWaveNarrow = 0.08; // mobile edge bend
+  const lensRimStartNarrow = 0.78; // mobile: bend only starts this far from the centre
+
+  const lensColor = "#009dff"; // the ring and its aura
+  const lensGlow = 4; // brightness of the ring, the outline and the centre, 0 to 17
+  const lensRing = 0.05; // the coloured ring, 0 removes it
+  const lensRingRadius = 0.9; // 0.1 sits near the middle, 0.49 on the edge
+  const lensRingWidth = 0.1; // higher is softer and wider
+  const lensRimLine = 0; // the white outline, 0 removes it
+  const lensNova = 0; // white bloom in the middle, 0 to 1
+  const lensDispersion = 0.5; // how far red and blue split near the edge
+  const lensRimWave = 0.15; // how much the edge ripples
+  const lensZoom = 0.4; // how much the glass magnifies, 0 is flat
+  const lensVignette = 0; // darkens the corners of the section, 0 to 1
+  const lensShimmer = true; // animates the ring
+
+  // Finer shader detail, rarely worth touching
+  const lensNovaSize = 12;
+  const lensShimmerFreq = 12;
+  const lensShimmerSpeed = 1;
+  const lensShimmerDepth = 0.12;
+  const lensRimStart = 0.75;
+  const lensRimFreq1 = 2;
+  const lensRimFreq2 = 1;
+  const lensRimLinePos = 0.488;
+  const lensRimLineWidth = 0.01;
+  const lensVignetteSize = 0.3;
+  const lensSamples = 2;
+
+  const textureDetail = 2.5; // texture resolution over the size it is drawn at
+  const rtQuality = 1.5; // offscreen buffer resolution, multiple of the screen
+  const panelWidthMax = 0.78; // the widest image never passes this share of the section width
+  const panelWidthMaxNarrow = 5; // same, below 768px (multiple of the section width)
+  const narrowBreakpoint = 768;
+
+  // Motion
+  const repeats = 4;
+  const ease = 0.15;
+  const wheelSpeed = 1;
+  const dragSpeed = 1.6;
+  const touchSpeed = 1.8;
+  const touchEase = 0.3;
+  const friction = 0.9;
+  const snapIdle = 120;
+  const snapEase = 0.09;
+  const shrinkAmount = 0.1; // how much the images shrink while moving, 0 removes it
+  const shrinkMax = 60;
+  const shrinkAttack = 0.25;
+  const shrinkDecay = 0.06;
+  const clickSlop = 6;
+  const touchClickSlop = 12;
+  const flickIdle = 130;
+  // ============================================
+
+  const vertexShader = `
+    varying vec2 vUv;
+    void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+  `;
+
+  const fragmentShader = `
+    #define PI 3.14159265
+    precision highp float;
+    varying vec2 vUv;
+    uniform sampler2D uTex;
+    uniform vec2  uRes;
+    uniform vec2  uCenter;
+    uniform float uSizeX;
+    uniform float uSizeY;
+    uniform float uAspect;
+    uniform float uZoom;
+    uniform float uDispersion;
+    uniform float uGlow;
+    uniform float uWhiteGlow;
+    uniform float uNovaSize;
+    uniform float uBlueRing;
+    uniform float uRingRadius;
+    uniform float uRingWidth;
+    uniform float uShimmer;
+    uniform float uShimmerFreq;
+    uniform float uShimmerSpeed;
+    uniform float uShimmerDepth;
+    uniform float uTime;
+    uniform float uRimStart;
+    uniform float uRimTangential;
+    uniform float uRimFreq1;
+    uniform float uRimFreq2;
+    uniform vec3  uBlueColor;
+    uniform float uRimLine;
+    uniform float uRimLinePos;
+    uniform float uRimLineWidth;
+    uniform float uVignette;
+    uniform float uVignetteSize;
+    uniform float uRotation;
+    uniform int   uSamples;
+
+    const int MAX_SAMPLES = 16;
+
+    vec3 discLens(vec2 center, float aspectCorrect, out float outA) {
+      vec2 p = (vUv - center);
+      p.x *= aspectCorrect;
+      float ca = cos(uRotation), sa = sin(uRotation);
+      p = mat2(ca, -sa, sa, ca) * p;
+      vec2 halfSize = vec2(uSizeX, uSizeY);
+      float dist = length(p / halfSize);
+      outA = 0.0;
+
+      float maskND = dist;
+      if (maskND > 1.0) return vec3(0.0);
+
+      float shapeND = clamp(maskND, 0.0, 1.0);
+      float nd = clamp(dist, 0.0, 1.0);
+      vec2  offset = vUv - center;
+      vec2  radialDir = normalize(offset + 1e-6);
+      vec2  tangentDir = vec2(-radialDir.y, radialDir.x);
+      float angle = atan(p.y, p.x);
+
+      float pull = uZoom * 0.30 * (nd * nd);
+      float rimStrength = smoothstep(uRimStart, 1.0, nd);
+      float fluidWave = sin(angle * uRimFreq1) * 0.55 + sin(angle * uRimFreq2) * 0.25;
+      float rScreen = (uSizeX + uSizeY) * 0.5;
+      vec2  rimOff = tangentDir * fluidWave * rimStrength * rScreen * uRimTangential;
+
+      vec2 baseUV = center + offset * (1.0 - pull) + rimOff;
+
+      float rimMask = smoothstep(0.55, 1.0, nd);
+      vec2  dispDir = offset * uDispersion * 0.004 * rimMask;
+      int N = uSamples;
+      if (N < 2) N = 2;
+      if (N > MAX_SAMPLES) N = MAX_SAMPLES;
+      vec3 col = vec3(0.0);
+      vec3 caW = vec3(0.0);
+      for (int i = 0; i < MAX_SAMPLES; i++) {
+        if (i >= N) break;
+        float t = float(i) / float(N - 1);
+        vec2 sUV = baseUV + dispDir * (t - 0.5);
+        vec3 s = texture2D(uTex, sUV).rgb;
+        vec3 w = vec3(
+          exp(-pow((t - 0.00) / 0.38, 2.0)),
+          exp(-pow((t - 0.50) / 0.38, 2.0)),
+          exp(-pow((t - 1.00) / 0.38, 2.0))
+        );
+        col += s * w;
+        caW += w;
+      }
+      col /= max(caW, vec3(0.001));
+
+      float r2 = shapeND * shapeND * 0.25;
+      float gs = max(uNovaSize * uGlow * 0.003, 0.004);
+      float nova = exp(-r2 / gs) + exp(-r2 / (gs * 7.0)) * 0.18;
+      nova *= uWhiteGlow * (uGlow / 17.0) * 1.15;
+      col += vec3(nova);
+
+      float dC = shapeND * 0.5;
+      float tR = clamp(uRingRadius, 0.1, 0.49);
+      float rW = max(uRingWidth, 0.003);
+      float ring = exp(-pow((dC - tR) / rW, 2.0));
+      ring *= uBlueRing * (uGlow / 17.0) * 1.8;
+      if (uShimmer > 0.5) ring *= sin(angle * uShimmerFreq + uTime * uShimmerSpeed) * uShimmerDepth + (1.0 - uShimmerDepth);
+      float ringAura = exp(-pow((dC - tR) / (rW * 6.0), 2.0)) * 0.28 * uBlueRing * (uGlow / 17.0);
+      col += uBlueColor * (ring + ringAura);
+      col += vec3(exp(-pow((dC - uRimLinePos) / max(uRimLineWidth, 0.0001), 2.0)) * uRimLine);
+
+      outA = smoothstep(1.0, 0.93, maskND);
+      return col;
+    }
+
+    void main(){
+      vec3 base = texture2D(uTex, vUv).rgb;
+      vec3 outc = base;
+
+      float a = 0.0;
+      vec3 c = discLens(uCenter, uAspect, a);
+      outc = mix(outc, c, a);
+
+      if (uVignette > 0.001) {
+        vec2 vc = vUv - 0.5;
+        vc.x *= uAspect;
+        float d = length(vc) / max(uVignetteSize, 0.0001);
+        float vig = 1.0 - uVignette * smoothstep(0.5, 1.0, d);
+        outc *= clamp(vig, 0.0, 1.0);
+      }
+
+      gl_FragColor = vec4(outc, 1.0);
+      #include <colorspace_fragment>
+    }
+  `;
+
+  function backgroundOf(element) {
+    let node = element;
+    while (node && node !== document.documentElement) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (color && color !== "transparent" && color !== "rgba(0, 0, 0, 0)") return color;
+      node = node.parentElement;
+    }
+    return "#ffffff";
+  }
+
+  function setupInstance(wrapper) {
+    const mount = wrapper.querySelector("[data-glass-carousel-canvas]");
+    const items = Array.from(wrapper.querySelectorAll("[data-glass-carousel-item]"));
+    if (!mount || !items.length) return null;
+    if (wrapper.getAttribute("data-glass-carousel") === "canvas") return null;
+
+    const captionEl = wrapper.querySelector("[data-glass-carousel-caption]");
+    const counterEl = wrapper.querySelector("[data-glass-carousel-counter]");
+
+    const total = items.length;
+    let W = Math.max(1, mount.clientWidth);
+    let H = Math.max(1, mount.clientHeight);
+    let narrow = W < narrowBreakpoint;
+    let panelH = 0;
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, canvas: mount });
+    } catch {
+      return null; // no webgl, the authored list stays as it is
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(W, H, false);
+    renderer.setClearColor(new THREE.Color(backgroundOf(wrapper)), 1);
+
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, -100, 100);
+    camera.position.z = 10;
+
+    const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
+
+    // each item is either a video (Webflow background video or a <video>) or an image
+    const sources = items.map((item) => {
+      const video = item.querySelector("video");
+      return {
+        tex: null,
+        aspect: 1,
+        video: video || null,
+        player: null,
+        lastPlayTry: 0,
+        image: video ? null : (item.querySelector("[data-glass-carousel-image]") || item.querySelector("img")),
+      };
+    });
+
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+
+    function fitToPanel(image) {
+      const cap = Math.round(panelH * Math.min(window.devicePixelRatio || 1, 2) * textureDetail);
+      const height = image.naturalHeight || image.height;
+      const width = image.naturalWidth || image.width;
+      if (!height || height <= cap) return image;
+      const scaled = document.createElement("canvas");
+      scaled.width = Math.max(1, Math.round(width * (cap / height)));
+      scaled.height = cap;
+      const ctx = scaled.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(image, 0, 0, scaled.width, scaled.height);
+      return scaled;
+    }
+
+    function adoptTexture(source) {
+      const image = source.image;
+      if (!image || !image.naturalWidth || !image.naturalHeight) return;
+      source.aspect = image.naturalWidth / image.naturalHeight;
+      measurePanel();
+      const url = image.currentSrc || image.src;
+      loader.load(url, (tex) => {
+        tex.image = fitToPanel(tex.image);
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = true;
+        tex.anisotropy = maxAnisotropy;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.needsUpdate = true;
+        source.tex = tex;
+        measurePanel();
+        recomputeTotal();
+        if (!userInteracted) {
+          scroll = centerForIndex(0);
+          target = scroll;
+        }
+      }, undefined, () => {
+        console.warn("Glass Carousel: image failed to load", url);
+      });
+    }
+
+    function pickVideoUrl(video) {
+      const direct = video.currentSrc || video.getAttribute("src");
+      if (direct) return direct;
+      const list = Array.from(video.querySelectorAll("source[src]"));
+      const playable = list.find((s) => !s.type || video.canPlayType(s.type));
+      return playable ? playable.src : (list[0] && list[0].src) || "";
+    }
+
+    function adoptVideo(source) {
+      const url = pickVideoUrl(source.video);
+      if (!url) {
+        console.warn("Glass Carousel: no video source found for an item");
+        return;
+      }
+
+      // a separate player just for the canvas, so Webflow's own video element is left alone
+      const v = document.createElement("video");
+      v.crossOrigin = "anonymous";
+      v.muted = true;
+      v.loop = true;
+      v.playsInline = true;
+      v.setAttribute("playsinline", "");
+      v.preload = "auto";
+      v.src = url;
+      v.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;";
+      wrapper.appendChild(v);
+      source.player = v;
+
+      // the original is hidden behind the canvas, so stop it decoding twice
+      try { source.video.pause(); } catch {}
+
+      v.addEventListener("loadeddata", () => {
+        if (!v.videoWidth || source.tex) return;
+        source.aspect = v.videoWidth / v.videoHeight;
+        measurePanel();
+        const tex = new THREE.VideoTexture(v);
+        tex.minFilter = THREE.LinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.generateMipmaps = false;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        source.tex = tex;
+        recomputeTotal();
+        if (!userInteracted) {
+          scroll = centerForIndex(0);
+          target = scroll;
+        }
+      }, { once: true });
+
+      v.addEventListener("error", () =>
+        console.warn("Glass Carousel: video failed", url, v.error && v.error.code, v.error && v.error.message)
+      );
+      v.load();
+    }
+
+    function bindTextures() {
+      sources.forEach((source) => {
+        if (source.video) {
+          adoptVideo(source);
+          return;
+        }
+        if (!source.image) return;
+        if (source.image.complete) adoptTexture(source);
+        else source.image.addEventListener("load", () => adoptTexture(source), { once: true });
+      });
+    }
+
+    // only videos that are on screen (or about to be) keep playing
+    function updatePlayers(visible) {
+      const now = performance.now();
+      sources.forEach((s, i) => {
+        const p = s.player;
+        if (!p) return;
+        const shouldPlay = inView && visible.has(i);
+        if (shouldPlay && p.paused) {
+          if (now - s.lastPlayTry > 1000) {
+            s.lastPlayTry = now;
+            p.play().catch(() => {});
+          }
+        } else if (!shouldPlay && !p.paused) {
+          p.pause();
+        }
+      });
+    }
+
+    function measurePanel() {
+      let widest = 1;
+      for (let i = 0; i < sources.length; i++) widest = Math.max(widest, sources[i].aspect);
+      const maxShare = narrow ? panelWidthMaxNarrow : panelWidthMax;
+      panelH = Math.min(H * panelHeight, (W * maxShare) / widest);
+    }
+    measurePanel();
+
+    function slotWidth(index) {
+      return sources[index].aspect * panelH + panelGap;
+    }
+
+    let offsets = [];
+    let totalWidth = 0;
+    function recomputeTotal() {
+      offsets = [];
+      let acc = 0;
+      for (let i = 0; i < sources.length; i++) {
+        offsets.push(acc);
+        acc += slotWidth(i);
+      }
+      totalWidth = acc;
+    }
+    recomputeTotal();
+
+    function slotCenter(index) {
+      return offsets[index] + slotWidth(index) / 2 - panelGap / 2;
+    }
+
+    function centerForIndex(index) {
+      const loop = Math.floor(index / total);
+      const s = ((index % total) + total) % total;
+      return slotCenter(s) + loop * totalWidth;
+    }
+
+    function nearestIndex(value) {
+      if (!totalWidth) return 0;
+      let best = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < total; i++) {
+        const center = slotCenter(i);
+        const k = Math.round((value - center) / totalWidth);
+        const dist = Math.abs(center + k * totalWidth - value);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = i + k * total;
+        }
+      }
+      return best;
+    }
+
+    function sourceIndex(value) {
+      return ((nearestIndex(value) % total) + total) % total;
+    }
+
+    const panelGeometry = new THREE.PlaneGeometry(1, 1);
+    const pool = [];
+    for (let r = 0; r < repeats; r++) {
+      for (let i = 0; i < total; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: 0xdddddd, transparent: true });
+        const mesh = new THREE.Mesh(panelGeometry, mat);
+        mesh.visible = false;
+        scene.add(mesh);
+        pool.push({ mesh, mat, srcIndex: i, bound: false });
+      }
+    }
+
+    let scroll = centerForIndex(0);
+    let target = scroll;
+    let userInteracted = false;
+    let velocity = 0;
+    let prevScroll = 0;
+    let scrollEnergy = 0;
+    let lastInput = performance.now();
+    let lastFrame = performance.now();
+    let snapped = false;
+    let lastCenter = -1;
+    let inView = true;
+
+    const dpr = renderer.getPixelRatio() || 1;
+    const bufferW = () => Math.max(1, Math.round(W * dpr * rtQuality));
+    const bufferH = () => Math.max(1, Math.round(H * dpr * rtQuality));
+    let rt = new THREE.WebGLRenderTarget(bufferW(), bufferH(), { samples: 4 });
+    const lensScene = new THREE.Scene();
+    const lensCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const lensUniforms = {
+      uTex: { value: rt.texture },
+      uRes: { value: new THREE.Vector2(bufferW(), bufferH()) },
+      uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+      uSizeX: { value: (narrow ? lensWidthNarrow : lensWidth) * (W / H) },
+      uSizeY: { value: (narrow ? lensHeightNarrow : lensHeight) * (W / H) },
+      uRotation: { value: ((narrow ? lensRotationNarrow : lensRotation) * Math.PI) / 180 },
+      uAspect: { value: W / H },
+      uZoom: { value: narrow ? lensZoomNarrow : lensZoom },
+      uDispersion: { value: lensDispersion },
+      uGlow: { value: lensGlow },
+      uWhiteGlow: { value: lensNova },
+      uNovaSize: { value: lensNovaSize },
+      uBlueRing: { value: lensRing },
+      uRingRadius: { value: lensRingRadius },
+      uRingWidth: { value: lensRingWidth },
+      uShimmer: { value: lensShimmer ? 1 : 0 },
+      uShimmerFreq: { value: lensShimmerFreq },
+      uShimmerSpeed: { value: lensShimmerSpeed },
+      uShimmerDepth: { value: lensShimmerDepth },
+      uTime: { value: 0 },
+      uRimStart: { value: narrow ? lensRimStartNarrow : lensRimStart },
+      uRimTangential: { value: narrow ? lensRimWaveNarrow : lensRimWave },
+      uRimFreq1: { value: lensRimFreq1 },
+      uRimFreq2: { value: lensRimFreq2 },
+      uBlueColor: { value: new THREE.Color(lensColor) },
+      uRimLine: { value: lensRimLine },
+      uRimLinePos: { value: lensRimLinePos },
+      uRimLineWidth: { value: lensRimLineWidth },
+      uVignette: { value: lensVignette },
+      uVignetteSize: { value: lensVignetteSize },
+      uSamples: { value: lensSamples },
+    };
+    const lensMat = new THREE.ShaderMaterial({ uniforms: lensUniforms, vertexShader, fragmentShader });
+    const lensQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), lensMat);
+    lensScene.add(lensQuad);
+
+    function applyLook() {
+      renderer.setClearColor(new THREE.Color(backgroundOf(wrapper)), 1);
+      const active = sourceIndex(scroll);
+      measurePanel();
+      recomputeTotal();
+      scroll = centerForIndex(active);
+      target = scroll;
+      lensUniforms.uAspect.value = W / H;
+      lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H);
+      lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H);
+      lensUniforms.uRotation.value = ((narrow ? lensRotationNarrow : lensRotation) * Math.PI) / 180;
+      lensUniforms.uZoom.value = narrow ? lensZoomNarrow : lensZoom;
+      lensUniforms.uRimTangential.value = narrow ? lensRimWaveNarrow : lensRimWave;
+      lensUniforms.uRimStart.value = narrow ? lensRimStartNarrow : lensRimStart;
+    }
+
+    let panelRects = [];
+    let centeredPanel = null;
+
+    function layout() {
+      panelRects = [];
+      centeredPanel = null;
+      let centeredDist = Infinity;
+      const half = W / 2;
+      const buffer = panelH;
+      const visibleSrc = new Set();
+
+      pool.forEach((p, poolIdx) => {
+        const rep = Math.floor(poolIdx / total);
+        const i = p.srcIndex;
+        const src = sources[i];
+
+        let x = slotCenter(i) - scroll;
+        x = ((x % totalWidth) + totalWidth) % totalWidth;
+        x += (rep - Math.floor(repeats / 2)) * totalWidth;
+        if (x > half + totalWidth) x -= totalWidth * repeats;
+
+        const centerX = x;
+        if (centerX < -half - buffer || centerX > half + buffer) {
+          p.mesh.visible = false;
+          return;
+        }
+
+        visibleSrc.add(i);
+
+        const shrink = 1 - shrinkAmount * scrollEnergy;
+        const h = panelH * shrink;
+        const w = src.aspect * panelH * shrink;
+
+        if (src.tex && !p.bound) {
+          p.mat.map = src.tex;
+          p.mat.color.set(0xffffff);
+          p.mat.needsUpdate = true;
+          p.bound = true;
+        }
+
+        p.mesh.visible = true;
+        p.mesh.position.set(centerX, 0, 0);
+        p.mesh.scale.set(w, h, 1);
+
+        const sx = centerX + W / 2;
+        const sy = H / 2;
+        panelRects.push({
+          left: sx - w / 2,
+          right: sx + w / 2,
+          top: sy - h / 2,
+          bottom: sy + h / 2,
+          poolIdx,
+          srcIndex: i,
+          centerX,
+        });
+
+        if (Math.abs(centerX) < centeredDist) {
+          centeredDist = Math.abs(centerX);
+          centeredPanel = { srcIndex: i, poolIdx };
+        }
+      });
+
+      updatePlayers(visibleSrc);
+    }
+
+    const el = mount;
+    wrapper.setAttribute("data-glass-carousel-wheel", wheel);
+
+    function rectOf(px, py) {
+      const bounds = el.getBoundingClientRect();
+      const x = px - bounds.left;
+      const y = py - bounds.top;
+      for (let i = 0; i < panelRects.length; i++) {
+        const r = panelRects[i];
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return r;
+      }
+      return null;
+    }
+
+    let dragging = false;
+    let dragPointerId = null;
+    let dragLastX = 0;
+    let dragDist = 0;
+    let dragVel = 0;
+    let dragMoveT = 0;
+    let suppressClick = false;
+    let dragPointerType = "mouse";
+    let lastPointerX = NaN;
+    let lastPointerY = NaN;
+    let pointerInside = false;
+    let lastPointerType = "mouse";
+
+    let pointerState = "";
+
+    function setPointer(v) {
+      if (v === pointerState) return;
+      pointerState = v;
+      wrapper.setAttribute("data-glass-carousel-pointer", v);
+    }
+
+    function setHover(on) {
+      setPointer(dragging ? "grabbing" : on ? "grab" : "");
+    }
+
+    function refreshHover() {
+      if (!pointerInside || lastPointerType !== "mouse") return;
+      if (!Number.isFinite(lastPointerX)) return;
+      setHover(rectOf(lastPointerX, lastPointerY) !== null);
+    }
+
+    function onWheel(e) {
+      if (wheel === "off") return;
+      const sideways = Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (wheel === "horizontal" && !sideways) return;
+      e.preventDefault();
+      userInteracted = true;
+      target += (sideways ? e.deltaX : e.deltaY) * wheelSpeed;
+      lastInput = performance.now();
+      snapped = false;
+    }
+
+    function onPointerDown(e) {
+      suppressClick = false;
+      if (dragging) return;
+      if (e.button !== 0 && e.pointerType === "mouse") return;
+      dragging = true;
+      dragPointerId = e.pointerId;
+      dragPointerType = e.pointerType || "mouse";
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {}
+      dragLastX = e.clientX;
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      dragDist = 0;
+      dragVel = 0;
+      dragMoveT = performance.now();
+      setHover(false);
+      velocity = 0;
+      userInteracted = true;
+      snapped = false;
+      lastInput = dragMoveT;
+    }
+
+    function onPointerMove(e) {
+      if (dragging && e.pointerId === dragPointerId) {
+        const sens = dragPointerType === "mouse" ? dragSpeed : touchSpeed;
+        const dx = e.clientX - dragLastX;
+        dragLastX = e.clientX;
+        dragDist += Math.abs(dx);
+        target -= dx * sens;
+        dragVel = dragVel * 0.6 + -dx * sens * 0.4;
+        dragMoveT = performance.now();
+        lastInput = dragMoveT;
+        snapped = false;
+      }
+      lastPointerX = e.clientX;
+      lastPointerY = e.clientY;
+      lastPointerType = e.pointerType || "mouse";
+      pointerInside = true;
+      if (e.pointerType !== "mouse") return;
+      setHover(rectOf(e.clientX, e.clientY) !== null);
+    }
+
+    function onPointerUp(e) {
+      if (!dragging) return;
+      if (e && dragPointerId !== null && e.pointerId !== dragPointerId) return;
+      dragging = false;
+      if (dragPointerId !== null) {
+        try {
+          el.releasePointerCapture(dragPointerId);
+        } catch {}
+        dragPointerId = null;
+      }
+      velocity = performance.now() - dragMoveT > flickIdle ? 0 : dragVel;
+      dragVel = 0;
+      lastInput = performance.now();
+      snapped = false;
+      suppressClick = dragDist > (dragPointerType === "mouse" ? clickSlop : touchClickSlop);
+      if (dragPointerType === "mouse") setHover(rectOf(lastPointerX, lastPointerY) !== null);
+      else setHover(false);
+    }
+
+    function onEnter(e) {
+      pointerInside = true;
+      lastPointerType = e.pointerType || "mouse";
+    }
+
+    function onLeave() {
+      pointerInside = false;
+      setHover(false);
+    }
+
+    function onClick(e) {
+      if (suppressClick) {
+        suppressClick = false;
+        return;
+      }
+      const hit = rectOf(e.clientX, e.clientY);
+      if (!hit) return;
+      if (centeredPanel && hit.poolIdx === centeredPanel.poolIdx) {
+        followLink(hit.srcIndex, e);
+        return;
+      }
+      userInteracted = true;
+      lastInput = performance.now();
+      velocity = 0;
+      target = centerForIndex(nearestIndex(scroll + hit.centerX));
+      snapped = true;
+      setHover(false);
+    }
+
+    function followLink(srcIndex, e) {
+      const item = items[srcIndex];
+      const link = item && (item.matches("a[href]") ? item : item.querySelector("a[href]"));
+      if (!link) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || link.target === "_blank") {
+        window.open(link.href, link.target || "_blank", "noopener");
+        return;
+      }
+      link.click();
+    }
+
+    function showActive(index) {
+      if (counterEl) {
+        counterEl.textContent = `${String(index + 1).padStart(2, "0")}/${String(total).padStart(2, "0")}`;
+      }
+      const content = items[index].querySelector("[data-glass-carousel-content]");
+      if (captionEl && content) {
+        captionEl.replaceChildren(content.cloneNode(true));
+        gsap.fromTo(captionEl, { yPercent: 25, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.4, ease: "power3.out" });
+      }
+    }
+
+    el.addEventListener("wheel", onWheel, { passive: false });
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", onPointerUp);
+    el.addEventListener("pointercancel", onPointerUp);
+    el.addEventListener("pointerenter", onEnter);
+    el.addEventListener("pointerleave", onLeave);
+    el.addEventListener("click", onClick);
+
+    // autoplay and videos only run while the section is on screen
+    const visibilityObserver = new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+    });
+    visibilityObserver.observe(wrapper);
+
+    let raf = 0;
+    function tick() {
+      if (!wrapper.isConnected) return destroy();
+
+      const now = performance.now();
+      const dt = Math.min(3, (now - lastFrame) / 16.667); // 1 = one frame at 60fps
+      lastFrame = now;
+
+      if (!dragging) {
+        target += velocity;
+        velocity *= friction;
+        if (Math.abs(velocity) < 0.05) velocity = 0;
+
+        const idleTime = now - lastInput;
+        const hoverPaused = autoplayPauseOnHover && pointerInside && lastPointerType === "mouse";
+
+        if (autoplay && inView && velocity === 0 && idleTime > autoplayDelay && !hoverPaused) {
+          target += autoplaySpeed * dt;
+          snapped = false;
+        } else if (!snapped && velocity === 0 && idleTime > snapIdle) {
+          target = centerForIndex(nearestIndex(scroll));
+          snapped = true;
+        }
+      }
+
+      const follow = dragging && dragPointerType !== "mouse"
+        ? touchEase
+        : snapped
+          ? snapEase
+          : ease;
+      scroll += (target - scroll) * follow;
+
+      const ci = sourceIndex(scroll);
+      if (ci !== lastCenter) {
+        lastCenter = ci;
+        showActive(ci);
+      }
+
+      const rawSpeed = scroll - prevScroll;
+      prevScroll = scroll;
+      const norm = Math.min(1, Math.abs(rawSpeed) / Math.max(1, shrinkMax));
+      const k = norm > scrollEnergy ? shrinkAttack : shrinkDecay;
+      scrollEnergy += (norm - scrollEnergy) * k;
+
+      layout();
+      refreshHover();
+
+      lensUniforms.uTime.value = performance.now() * 0.001;
+
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.render(lensScene, lensCam);
+
+      raf = requestAnimationFrame(tick);
+    }
+
+    function onResize() {
+      const nextW = mount.clientWidth;
+      const nextH = mount.clientHeight;
+      if (!nextW || !nextH) return;
+      W = nextW;
+      H = nextH;
+      renderer.setSize(W, H, false);
+      camera.left = -W / 2;
+      camera.right = W / 2;
+      camera.top = H / 2;
+      camera.bottom = -H / 2;
+      camera.updateProjectionMatrix();
+      rt.setSize(bufferW(), bufferH());
+      lensUniforms.uRes.value.set(bufferW(), bufferH());
+      narrow = W < narrowBreakpoint;
+      applyLook();
+    }
+
+    const resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(mount);
+
+    wrapper.setAttribute("data-glass-carousel", "canvas");
+    bindTextures();
+    showActive(0);
+    tick();
+
+    function destroy() {
+      cancelAnimationFrame(raf);
+      resizeObserver.disconnect();
+      visibilityObserver.disconnect();
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onPointerDown);
+      el.removeEventListener("pointermove", onPointerMove);
+      el.removeEventListener("pointerup", onPointerUp);
+      el.removeEventListener("pointercancel", onPointerUp);
+      el.removeEventListener("pointerenter", onEnter);
+      el.removeEventListener("pointerleave", onLeave);
+      el.removeEventListener("click", onClick);
+      sources.forEach((s) => {
+        if (s.player) {
+          s.player.pause();
+          s.player.removeAttribute("src");
+          s.player.load();
+          s.player.remove();
+        }
+      });
+      renderer.dispose();
+      rt.dispose();
+      lensQuad.geometry.dispose();
+      lensMat.dispose();
+      panelGeometry.dispose();
+      pool.forEach((p) => p.mat.dispose());
+      sources.forEach((s) => {
+        if (s.tex) s.tex.dispose();
+      });
+      wrapper.setAttribute("data-glass-carousel", "");
+    }
+
+    return { destroy };
+  }
+
+  const instances = [];
+  const mm = gsap.matchMedia();
+
+  mm.add("(prefers-reduced-motion: no-preference)", () => {
+    wrappers.forEach((wrapper) => {
+      const instance = setupInstance(wrapper);
+      if (instance) instances.push(instance);
+    });
+
+    return () => {
+      instances.forEach((instance) => instance.destroy());
+      instances.length = 0;
+    };
+  });
+}
+// =====================================================
+// Bio paragraph: scroll-driven underline + image swap
+// =====================================================
+function initBioScroll() {
+  const wraps = document.querySelectorAll(".home-bio-wrap");
+  if (!wraps.length) return;
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  // ================= SETTINGS =================
+  const MARKERS = false; // true to see the start/end lines while tuning
+
+  // start / end: where the paragraph's top/bottom meets the screen ("top 50%" = halfway down the viewport)
+  // in:  [from, to] = scroll progress (0-1) where the underline draws in
+  // out: [from, to] = where it retracts (leave out = stays underlined)
+  // image: how far through the draw-in the image swaps (0 = start, 1 = end)
+
+  const DESKTOP = {
+    start: "top 50%",
+    end: "bottom 18%",
+    spans: {
+      "1": { in: [0.05, 0.30], out: [0.50, 0.65], image: 0.5 },
+      "2": { in: [0.50, 0.75], image: 0.5 },
+    },
+  };
+
+  const MOBILE = {
+    start: "top 50%",
+    end: "bottom 20%",
+    spans: {
+      "1": { in: [0.05, 0.30], out: [0.50, 0.65], image: 0.5 },
+      "2": { in: [0.50, 0.75], image: 0.5 },
+    },
+  };
+  // ============================================
+
+  const HIDDEN = "inset(100% 0% 0% 0%)"; // wipes up from the bottom
+  const SHOWN = "inset(0% 0% 0% 0%)";
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+
+  // the span number comes from data-bio-link, or from the is--1 / is--2 class if attributes aren't available
+  const keyOf = (el) =>
+    el.dataset.bioLink ||
+    (el.classList.contains("is--2") ? "2" : el.classList.contains("is--1") ? "1" : null);
+
+  const getPieces = (wrap) =>
+    Array.from(new Set(wrap.querySelectorAll(".home-bio-span, [data-bio-link]"))).filter(
+      (el) => keyOf(el) !== null
+    );
+
+  const controllers = Array.from(wraps).map((wrap) => {
+    const images = Array.from(wrap.querySelectorAll("[data-bio-image]"));
+    const byKey = (key) => images.find((img) => img.dataset.bioImage === key);
+    let current = "0";
+    let z = 1;
+
+    gsap.set(images, { clipPath: HIDDEN, zIndex: 0 });
+    if (byKey("0")) gsap.set(byKey("0"), { clipPath: SHOWN, zIndex: 1 });
+
+    function setImage(key) {
+      if (key === current) return;
+      const next = byKey(key);
+      if (!next) return;
+      current = key;
+
+      const inner = next.querySelector("img");
+      gsap.killTweensOf(next);
+      if (inner) gsap.killTweensOf(inner);
+
+      gsap.set(next, { zIndex: ++z, clipPath: HIDDEN });
+      gsap.to(next, {
+        clipPath: SHOWN,
+        duration: 0.8,
+        ease: "power4.inOut",
+        onComplete: () => {
+          if (current !== key) return; // a newer swap is running
+          images.forEach((img) => {
+            if (img !== next) {
+              gsap.killTweensOf(img);
+              gsap.set(img, { clipPath: HIDDEN });
+            }
+          });
+        },
+      });
+      if (inner) {
+        gsap.fromTo(inner, { scale: 1.25 }, { scale: 1, duration: 1.2, ease: "power3.out" });
+      }
+    }
+
+    return { wrap, setImage };
+  });
+
+  function makeUpdate(wrap, setImage, cfg) {
+    const keys = Object.keys(cfg.spans);
+
+    return (p) => {
+      // look the pieces up every time so a SplitText re-split never leaves stale references
+      const all = getPieces(wrap);
+      let active = "0";
+
+      keys.forEach((key) => {
+        const s = cfg.spans[key];
+        const [inFrom, inTo] = s.in;
+        const inLocal = clamp((p - inFrom) / (inTo - inFrom));
+        const outLocal = s.out ? clamp((p - s.out[0]) / (s.out[1] - s.out[0])) : 0;
+        const fill = inLocal * (1 - outLocal);
+        const retracting = outLocal > 0;
+
+        const pieces = all.filter((el) => keyOf(el) === key);
+        const widths = pieces.map((el) => el.getBoundingClientRect().width || 1);
+        const total = widths.reduce((a, b) => a + b, 0);
+
+        if (!retracting) {
+          // drawing in: anchored left, first line then second line
+          let before = 0;
+          pieces.forEach((el, i) => {
+            el.style.setProperty("--pos", "0%");
+            el.style.setProperty("--draw", clamp((fill * total - before) / widths[i]));
+            before += widths[i];
+          });
+        } else {
+          // retracting: anchored right, so it shrinks toward the right
+          let after = 0;
+          for (let i = pieces.length - 1; i >= 0; i--) {
+            pieces[i].style.setProperty("--pos", "100%");
+            pieces[i].style.setProperty("--draw", clamp((fill * total - after) / widths[i]));
+            after += widths[i];
+          }
+        }
+
+        const swapAt = inFrom + (inTo - inFrom) * (s.image ?? 0.5);
+        if (p >= swapAt) active = key;
+      });
+
+      setImage(active);
+    };
+  }
+
+  const mm = gsap.matchMedia();
+
+  mm.add({ desktop: "(min-width: 768px)", mobile: "(max-width: 767px)" },
+    (context) => {
+      const cfg = context.conditions.mobile ? MOBILE : DESKTOP;
+
+      controllers.forEach(({ wrap, setImage }) => {
+        const update = makeUpdate(wrap, setImage, cfg);
+        const trigger = wrap.querySelector("[data-bio-trigger]") || wrap;
+
+        ScrollTrigger.create({
+          trigger,
+          start: cfg.start,
+          end: cfg.end,
+          markers: MARKERS,
+          onUpdate: (self) => update(self.progress),
+          onRefresh: (self) => update(self.progress),
+        });
+      });
+
+      return () => {
+        controllers.forEach(({ wrap, setImage }) => {
+          getPieces(wrap).forEach((el) => {
+            el.style.removeProperty("--draw");
+            el.style.removeProperty("--pos");
+          });
+          setImage("0");
+        });
+      };
+    }
+  );
+}
+
+// =====================================================
+// Showreel (desktop/mobile sources, play/pause button)
+// =====================================================
+function initShowreel() {
+  document.querySelectorAll("[data-showreel]").forEach((root) => {
+    const video = root.querySelector("video");
+    const btn = root.querySelector("[data-showreel-toggle]");
+    if (!video || !btn) return;
+
+    const mobile = window.matchMedia("(max-width: 767px)");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let userPaused = reduced.matches; // reduced motion = start paused
+    let inView = false;
+
+    video.muted = true;
+
+    const setState = () => {
+      if (video.paused && !userPaused && !inView)
+        return; // paused only because it scrolled away
+      const playing = !video.paused;
+      root.dataset.state = playing ? "playing" : "paused";
+      btn.setAttribute("aria-label", playing ? "Pause showreel" : "Play showreel");
+    };
+
+    const loadSource = () => {
+      const isMobile = mobile.matches;
+      const src = isMobile ? video.dataset.srcMobile : video.dataset.srcDesktop;
+      const poster = isMobile ? video.dataset.posterMobile : video.dataset.posterDesktop;
+
+      if (poster) video.poster = poster;
+      if (video.getAttribute("src") === src) return;
+
+      video.src = src;
+      video.load();
+      if (inView && !userPaused) video.play().catch(() => {});
+    };
+
+    const sync = () => {
+      if (inView && !userPaused) video.play().catch(() => {});
+      else video.pause();
+    };
+
+    video.addEventListener("play", setState);
+    video.addEventListener("pause", setState);
+
+    btn.addEventListener("click", () => {
+      if (video.paused) {
+        userPaused = false;
+        video.play().catch(() => {});
+      } else {
+        userPaused = true;
+        video.pause();
+      }
+    });
+
+    new IntersectionObserver(([entry]) => {
+      inView = entry.isIntersecting;
+      sync();
+    }, { threshold: 0.25 }).observe(root);
+
+    mobile.addEventListener("change", loadSource);
+    loadSource();
+    setState();
+  });
+}
+
+// =====================================================
+// Projects cards hover
+// =====================================================
+
+function initCardVideos() {
+  if (!window.matchMedia("(hover: hover)").matches) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (window.__cardVideosBound) return; // listeners are attached once, so a page transition never stacks them
+  window.__cardVideosBound = true;
+
+  const getVideo = (card) => card.querySelector("video[data-card-video]");
+
+  const getSrc = (card, video) => {
+    if (video.dataset.src) return video.dataset.src.trim();
+    const holder = card.querySelector("[data-card-video-src]");
+    return holder ? holder.textContent.trim() : "";
+  };
+
+  document.addEventListener("mouseover", (e) => {
+    const card = e.target.closest("[data-card]");
+    if (!card || (e.relatedTarget && card.contains(e.relatedTarget))) return;
+    const video = getVideo(card);
+    if (!video) return;
+
+    video.muted = true;
+    if (!video.getAttribute("src")) {
+      const src = getSrc(card, video);
+      if (!src) return;
+      video.src = src;
+    }
+    video.currentTime = 0;
+    video.play().catch(() => {});
+  });
+
+  document.addEventListener("mouseout", (e) => {
+    const card = e.target.closest("[data-card]");
+    if (!card || (e.relatedTarget && card.contains(e.relatedTarget))) return;
+    const video = getVideo(card);
+    if (video) video.pause();
+  });
+}
+
+// =====================================================
+// Navigation Menu
+// =====================================================
+function initScalingHamburgerNavigation() {
+  // Toggle Navigation
+  document.querySelectorAll('[data-navigation-toggle="toggle"]').forEach(toggleBtn => {
+    toggleBtn.addEventListener('click', () => {
+      const navStatusEl = document.querySelector('[data-navigation-status]');
+      if (!navStatusEl) return;
+      if (navStatusEl.getAttribute('data-navigation-status') === 'not-active') {
+        navStatusEl.setAttribute('data-navigation-status', 'active');
+        // If you use Lenis you can 'stop' Lenis here: Example Lenis.stop();
+      } else {
+        navStatusEl.setAttribute('data-navigation-status', 'not-active');
+        // If you use Lenis you can 'start' Lenis here: Example Lenis.start();
+      }
+    });
+  });
+
+  // Close Navigation
+  document.querySelectorAll('[data-navigation-toggle="close"]').forEach(closeBtn => {
+    closeBtn.addEventListener('click', () => {
+      const navStatusEl = document.querySelector('[data-navigation-status]');
+      if (!navStatusEl) return;
+      navStatusEl.setAttribute('data-navigation-status', 'not-active');
+      // If you use Lenis you can 'start' Lenis here: Example Lenis.start();
+    });
+  });
+
+  // Key ESC - Close Navigation
+  document.addEventListener('keydown', e => {
+    if (e.keyCode === 27) {
+      const navStatusEl = document.querySelector('[data-navigation-status]');
+      if (!navStatusEl) return;
+      if (navStatusEl.getAttribute('data-navigation-status') === 'active') {
+        navStatusEl.setAttribute('data-navigation-status', 'not-active');
+       // If you use Lenis you can 'start' Lenis here: Example Lenis.start();
+      }
+    }
+  });
+}
+
+// =====================================================
+// Navigation Menu
+// =====================================================
+function initScalingHamburgerNavigation() {
+  const getNav = () => document.querySelector('[data-navigation-status]');
+
+  const setStatus = (status) => {
+    const nav = getNav();
+    if (nav) nav.setAttribute('data-navigation-status', status);
+  };
+
+  const isActive = () => {
+    const nav = getNav();
+    return !!nav && nav.getAttribute('data-navigation-status') === 'active';
+  };
+
+  // the menu always starts closed, including after a page transition
+  setStatus('not-active');
+
+  // handlers are attached once, so repeated calls never stack up
+  if (window.__hamburgerNavBound) return;
+  window.__hamburgerNavBound = true;
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-navigation-toggle]');
+    if (!btn) return;
+
+    const type = btn.getAttribute('data-navigation-toggle');
+    if (type === 'toggle') {
+      setStatus(isActive() ? 'not-active' : 'active');
+      // Lenis: lenis.stop() when opened, lenis.start() when closed, if you want to lock the page scroll
+    } else if (type === 'close') {
+      setStatus('not-active');
+    }
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isActive()) setStatus('not-active');
+  });
+}
+
+// =====================================================
+// Data Class
+// =====================================================
+
+function initDataClass() {
+  document.querySelectorAll("[data-class]").forEach((element) => {
+    const customClass = element.getAttribute("data-class");
+    if (customClass) element.classList.add(customClass);
+  });
+}
+
+// =====================================================
+// Brand image reveal (no pin: each image scales in over its own scroll range)
+// =====================================================
+let brandRevealMM = null;
+
+function initBrandReveal() {
+  if (brandRevealMM) brandRevealMM.revert(); // removes any earlier triggers before creating new ones
+  const sections = document.querySelectorAll("[data-brand-reveal]");
+  if (!sections.length) return;
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  // ================= SETTINGS =================
+  // Each range says when an image plays, as the section scrolls up the screen.
+  // "top 80%" = the section's top edge is 80% of the way down the screen; "top 30%" = 30% down.
+  // ranges[0] is image 2, ranges[1] is image 3. The overlap is the part where two ranges share scroll distance.
+  // startScale: size the cards start at (1 = full frame)
+  // scrub:      smoothing of the scroll link in seconds (0 = locked to the scroll)
+  const DESKTOP = {
+    startScale: 0,
+    scrub: 0.5,
+    ranges: [
+      { start: "top 40%", end: "top -05%" }, // image 2
+      { start: "top 10%", end: "top -35%" }, // image 3: starts later and ends at 30%
+    ],
+  };
+  const MOBILE = {
+    startScale: 0,
+    scrub: 0.5,
+    ranges: [
+      { start: "top 50%", end: "top -0.5%" },
+      { start: "top 20%", end: "top -35%" },
+    ],
+  };
+  // ============================================
+
+  const mm = (brandRevealMM = gsap.matchMedia());
+
+  mm.add(
+    { motion: "(prefers-reduced-motion: no-preference)", mobile: "(max-width: 767px)" },
+    (context) => {
+      if (!context.conditions.motion) return; // reduced motion: images stay stacked, the last one on top
+      const cfg = context.conditions.mobile ? MOBILE : DESKTOP;
+
+      sections.forEach((section) => {
+        const images = Array.from(section.querySelectorAll("[data-brand-image]"))
+          .sort((a, b) => Number(a.dataset.brandImage) - Number(b.dataset.brandImage));
+        if (images.length < 2) return;
+
+        images.forEach((img, i) => gsap.set(img, { zIndex: i + 1 })); // image 1 at the bottom, image 3 on top
+
+        images.slice(1).forEach((img, i) => {
+          const range = cfg.ranges[i] || cfg.ranges[cfg.ranges.length - 1];
+
+          const tl = gsap.timeline({
+            defaults: { ease: "none" },
+            scrollTrigger: {
+              trigger: section,
+              start: range.start,
+              end: range.end,
+              scrub: cfg.scrub,
+              invalidateOnRefresh: true,
+            },
+          });
+
+          tl.fromTo(
+            img,
+            { scale: cfg.startScale, transformOrigin: "50% 50%" },
+            { scale: 1, duration: 1 },
+            0
+          );
+
+          // every image after the first card stays hidden until its own range begins
+          if (i > 0) {
+            tl.fromTo(img, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1 }, 0);
+          }
+        });
+      });
+    }
+  );
+}
+
+// =====================================================
+// Mockup grid: each slot is revealed by a mask from its own side
+// =====================================================
+let mockupGridMM = null;
+
+function initMockupGrid() {
+  if (mockupGridMM) mockupGridMM.revert(); // removes earlier triggers before creating new ones
+  const slots = document.querySelectorAll("[data-mockup-slot], .mockup-slot");
+  if (!slots.length) return;
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  // ================= SETTINGS =================
+  // distX / distY: how far a slot slides while the mask opens, in px (small = subtle)
+  // sideYFactor:   slots coming from a side also rise a little (0 = purely sideways)
+  // centerZone:    slots whose centre is within this share of the grid width from the middle count as "centred"
+  // start:         when it plays ("top 92%" = the slot's top edge is 92% down the screen)
+  const DESKTOP = { distX: 40, distY: 40, sideYFactor: 0.3, centerZone: 0.12, duration: 1.5, ease: "expo.out", start: "top 92%" };
+  const MOBILE  = { distX: 20, distY: 30, sideYFactor: 0.4, centerZone: 0.12, duration: 1.5, ease: "expo.out", start: "top 95%" };
+  // ============================================
+
+  const mm = (mockupGridMM = gsap.matchMedia());
+
+  mm.add(
+    { motion: "(prefers-reduced-motion: no-preference)", mobile: "(max-width: 767px)" },
+    (context) => {
+      if (!context.conditions.motion) return;
+      const cfg = context.conditions.mobile ? MOBILE : DESKTOP;
+
+      slots.forEach((slot) => {
+        if (!slot.offsetParent) return; // hidden layout: nothing to animate
+
+        const grid = slot.parentElement;
+        const g = grid.getBoundingClientRect();
+        const r = slot.getBoundingClientRect();
+        if (!g.width || !r.width) return;
+
+        // where the slot sits in its grid (measured before any animation moves it)
+        const dx = (r.left + r.width / 2 - (g.left + g.width / 2)) / g.width; // about -0.5 (left) to 0.5 (right)
+        let from = slot.dataset.from;
+        if (!from) from = Math.abs(dx) < cfg.centerZone ? "bottom" : dx < 0 ? "left" : "right";
+
+        // the mask opens from the side the slot comes from
+        const clips = {
+          left:   "inset(0% 100% 0% 0%)",
+          right:  "inset(0% 0% 0% 100%)",
+          bottom: "inset(100% 0% 0% 0%)",
+          top:    "inset(0% 0% 100% 0%)",
+        };
+        const open = "inset(0% 0% 0% 0%)";
+
+        const vars = { clipPath: clips[from] || clips.bottom };
+        if (from === "left")       { vars.x = -cfg.distX; vars.y = cfg.distY * cfg.sideYFactor; }
+        else if (from === "right") { vars.x = cfg.distX;  vars.y = cfg.distY * cfg.sideYFactor; }
+        else if (from === "top")   { vars.y = -cfg.distY; }
+        else                       { vars.y = cfg.distY; }
+
+        gsap.fromTo(
+          slot,
+          vars,
+          {
+            clipPath: open,
+            x: 0,
+            y: 0,
+            duration: cfg.duration,
+            ease: cfg.ease,
+            clearProps: "clipPath,transform", // leaves no clip or transform behind once it has played
+            scrollTrigger: {
+              trigger: slot,
+              start: cfg.start,
+              once: true,
+            },
+          }
+        );
+      });
+    }
+  );
+}
+
+// =====================================================
+// Case study page load sequence
+// =====================================================
+// =====================================================
+// Case study page load sequence
+// =====================================================
+async function initCaseStudyIntro() {
+  const root = document.querySelector("[data-case-state]");
+  if (!root || root.__introStarted || root.dataset.caseState === "done") return;
+  root.__introStarted = true;
+
+  gsap.registerPlugin(SplitText, ScrollTrigger);
+
+  // ================= SETTINGS =================
+  const DESKTOP = {
+    startDelay: 0.1,
+    titleScale: 1.8,          // how much bigger than its final size the title starts (capped to fit the screen width)
+    titleOrigin: "0% 100%",   // the title scales around its bottom-left corner
+    titleStagger: 0.05,       // delay between letters
+    titleDur: 0.7,            // how long each letter takes to rise
+    titleFrom: 130,           // where letters start, in % of their height (above 100 so the mask hides them fully)
+    bottomPad: 32,            // px between the big title and the bottom of the screen
+    snapStep: 0.2,            // delay between one snapshot image and the next
+    snapReveal: 0.4,          // how long each snapshot takes to open
+    snapHold: 0.1,            // pause once step 1 is done, before step 2 starts
+    snapExit: 0.5,            // how long each snapshot takes to close
+    step2Share: 0.7,          // share of the upward travel done in step 2 (the rest happens in step 3)
+    step2Dur: 0.9,            // step 2 also brings the title to its final size
+    metaFrom: 130,            // where the detail letters start (% of their height)
+    metaDur: 1,               // how long each detail letter takes to rise
+    metaEase: "power2.out",   // a softer curve than power4, so each rise stays visible for longer
+    metaStep: 0.3,            // delay between one detail column and the next (project type, then role, ...)
+    metaCharSpread: 0.25,     // total time over which one column's letters start (the same for every column)
+    metaTrigger: 0.95,        // the row starts its reveal when its top is this far down the screen (0.95 = just entering)
+    step3Dur: 1.1,
+    step3Overlap: 0.25,       // step 3 starts this much before step 2 has finished
+    heroDelay: 0.1,
+    heroAnchor: "top",        // "top" | "center" | "bottom": where the hero mask opens from
+    heroImageScale: 1.2,      // the hero image settles from this scale down to 1
+    navDur: 0.6,
+  };
+  const MOBILE = { ...DESKTOP, titleScale: 1.5, bottomPad: 20, snapStep: 0.18, step2Dur: 0.8, step3Dur: 1 };
+  // ============================================
+
+  const cfg = innerWidth < 768 ? MOBILE : DESKTOP;
+  const open = "inset(0% 0% 0% 0%)";
+
+  const title = root.querySelector("[data-case-title]");
+  const stackAll = gsap.utils.toArray(root.querySelectorAll("[data-case-stack]"));
+  // if one stack element sits inside another, only the outer one moves (a nested pair would be pushed twice)
+  const stack = stackAll.filter((el) => !stackAll.some((o) => o !== el && o.contains(el)));
+  const metaItems = gsap.utils.toArray(root.querySelectorAll("[data-case-meta-item]"));
+  const hero = root.querySelector("[data-case-hero]");
+  const heroImages = gsap.utils.toArray(root.querySelectorAll("[data-hero-image]"));
+  const snapWrap = root.querySelector("[data-case-snapshot]");
+  const snapImages = gsap.utils.toArray(root.querySelectorAll("[data-case-snapshot-image]"));
+  const navPieces = [
+    ...new Set(root.querySelectorAll('[data-navigation-toggle="toggle"], .hamburger-nav__toggle, .hamburger-nav__bg')),
+  ];
+  const getLenis = () => (typeof lenis !== "undefined" && lenis ? lenis : null);
+  let metaTl = null;
+
+  // ---- keep ScrollTrigger measuring the real layout, not the pushed-down intro state ----
+  let savedY = [];
+  const beforeRefresh = () => {
+    savedY = stack.map((el) => gsap.getProperty(el, "y"));
+    gsap.set(stack, { y: 0 });
+  };
+  const afterRefresh = () => {
+    stack.forEach((el, i) => gsap.set(el, { y: savedY[i] || 0 }));
+  };
+  ScrollTrigger.addEventListener("refreshInit", beforeRefresh);
+  ScrollTrigger.addEventListener("refresh", afterRefresh);
+
+  // ---- scroll lock: the scrollbar stays visible, scrolling is blocked in other ways ----
+  const html = document.documentElement;
+  const stopWheel = (e) => e.preventDefault();
+  const stopKeys = (e) => {
+    if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) e.preventDefault();
+  };
+  const keepTop = () => {
+    if (window.scrollY > 0) {
+      const l = getLenis();
+      if (l) l.scrollTo(0, { immediate: true, force: true });
+      else window.scrollTo(0, 0);
+    }
+  };
+
+  const lockScroll = () => {
+    window.__introLock = true;
+    html.setAttribute("data-lenis-prevent", ""); // Lenis ignores wheel and touch input while this is set
+    window.addEventListener("wheel", stopWheel, { passive: false });
+    window.addEventListener("touchmove", stopWheel, { passive: false });
+    window.addEventListener("keydown", stopKeys);
+    gsap.ticker.add(keepTop);
+    const l = getLenis();
+    if (l) { l.start(); l.scrollTo(0, { immediate: true, force: true }); }
+    else window.scrollTo(0, 0);
+  };
+
+  const unlockScroll = () => {
+    window.__introLock = false;
+    html.removeAttribute("data-lenis-prevent");
+    window.removeEventListener("wheel", stopWheel);
+    window.removeEventListener("touchmove", stopWheel);
+    window.removeEventListener("keydown", stopKeys);
+    gsap.ticker.remove(keepTop);
+    const l = getLenis();
+    if (l) { l.resize(); l.scrollTo(0, { immediate: true, force: true }); l.start(); }
+    else window.scrollTo(0, 0);
+  };
+
+  const finish = () => {
+    ScrollTrigger.removeEventListener("refreshInit", beforeRefresh);
+    ScrollTrigger.removeEventListener("refresh", afterRefresh);
+    if (metaTl) metaTl.progress(1);
+    root.dataset.caseState = "done";
+    gsap.set(stack, { clearProps: "transform" });
+    if (title) gsap.set(title, { clearProps: "transform,transformOrigin,visibility" });
+    gsap.set([...metaItems, hero, ...navPieces].filter(Boolean), { clearProps: "clipPath,visibility" });
+    if (snapWrap) (snapWrap.parentElement || snapWrap).style.display = "none";
+    unlockScroll();
+    ScrollTrigger.refresh();
+    // settle the parallax smoothing, so the hero image doesn't slide into place after the intro
+    ScrollTrigger.getAll().forEach((t) => {
+      const tw = t.getTween && t.getTween();
+      if (tw) tw.progress(1);
+    });
+  };
+
+  if (!title || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    finish();
+    return;
+  }
+
+  lockScroll();
+
+  try {
+    await document.fonts.ready;
+
+    // split the text first, then measure the final layout
+    const titleChars = SplitText.create(title, {
+      type: "words,chars", mask: "chars", charsClass: "case-char",
+    }).chars;
+    const metaChars = metaItems.map(
+      (item) => SplitText.create(item, { type: "words,chars", mask: "chars", charsClass: "case-char" }).chars
+    );
+
+    const tr = title.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(title);
+    const textW = range.getBoundingClientRect().width || tr.width;
+    const maxScale = (innerWidth - tr.left * 2) / textW;
+    const S = Math.max(1, Math.min(cfg.titleScale, maxScale));
+    let Y0 = Math.max(0, innerHeight - cfg.bottomPad - tr.bottom);
+
+    const heroFrom =
+      cfg.heroAnchor === "center" ? "inset(50% 0% 50% 0%)" :
+      cfg.heroAnchor === "bottom" ? "inset(100% 0% 0% 0%)" :
+      "inset(0% 0% 100% 0%)";
+
+    // starting state
+    gsap.set(stack, { y: Y0 });
+    gsap.set(title, { scale: S, transformOrigin: cfg.titleOrigin, visibility: "visible" });
+    gsap.set(titleChars, { yPercent: cfg.titleFrom });
+    metaItems.forEach((item, i) => {
+      gsap.set(item, { visibility: "visible" });
+      gsap.set(metaChars[i], { yPercent: cfg.metaFrom });
+    });
+    if (hero) gsap.set(hero, { visibility: "visible", clipPath: heroFrom });
+    gsap.set(heroImages, { scale: cfg.heroImageScale });
+    gsap.set(snapImages, { clipPath: "inset(100% 0% 0% 0%)", zIndex: (i) => i + 1 });
+    gsap.set(navPieces, { clipPath: "inset(100% 0% 0% 0%)" });
+
+    // the layout can still shift after the first measurement (fonts, images, a resized window),
+    // so wait two frames and correct the push-down against what is really on screen
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const gap = innerHeight - cfg.bottomPad - title.getBoundingClientRect().bottom;
+    if (Math.abs(gap) > 1) {
+      Y0 = Math.max(0, Y0 + gap);
+      gsap.set(stack, { y: Y0 });
+    }
+
+    // the details reveal as a sequence: project type, then role, then year, then agency
+    metaTl = gsap.timeline({ paused: true });
+    metaChars.forEach((chars, i) => {
+      metaTl.to(
+        chars,
+        { yPercent: 0, duration: cfg.metaDur, ease: cfg.metaEase, stagger: { amount: cfg.metaCharSpread } },
+        i * cfg.metaStep
+      );
+    });
+    let metaArmed = false; // set when step 2 starts, so nothing reveals earlier even if the row is visible
+    let metaFired = false;
+    const checkMeta = () => {
+      if (!metaArmed || metaFired || !metaItems.length) return;
+      const top = Math.min(...metaItems.map((item) => item.getBoundingClientRect().top));
+      if (top < innerHeight * cfg.metaTrigger) {
+        metaFired = true;
+        metaTl.play();
+      }
+    };
+
+    // the sequence
+    const tl = gsap.timeline({ delay: cfg.startDelay, onComplete: finish, onUpdate: checkMeta });
+
+    // step 1: the snapshots and the big title start together
+    snapImages.forEach((img, i) => {
+      tl.to(img, { clipPath: open, duration: cfg.snapReveal, ease: "expo.out" }, i * cfg.snapStep);
+    });
+    tl.to(titleChars, { yPercent: 0, duration: cfg.titleDur, ease: "power4.out", stagger: cfg.titleStagger }, 0);
+
+    const snapEnd = snapImages.length ? (snapImages.length - 1) * cfg.snapStep + cfg.snapReveal : 0;
+    const titleEnd = cfg.titleDur + cfg.titleStagger * Math.max(0, titleChars.length - 1);
+    const tExit = Math.max(snapEnd, titleEnd) + cfg.snapHold;
+
+    // step 2: snapshots leave through a mask, details come up, the title reaches its final size
+    tl.call(() => { metaArmed = true; checkMeta(); }, null, tExit);
+    if (snapImages.length) {
+      tl.to(snapImages, { clipPath: "inset(0% 0% 100% 0%)", duration: cfg.snapExit, ease: "power4.inOut", stagger: 0.08 }, tExit);
+    }
+    tl.to(stack, { y: Y0 * (1 - cfg.step2Share), duration: cfg.step2Dur, ease: "osmo" }, tExit);
+    tl.to(title, { scale: 1, duration: cfg.step2Dur, ease: "osmo" }, tExit);
+
+    // step 3: the hero image opens
+    const t3 = tExit + cfg.step2Dur - cfg.step3Overlap;
+    tl.to(stack, { y: 0, duration: cfg.step3Dur, ease: "osmo" }, t3);
+    if (hero) tl.to(hero, { clipPath: open, duration: cfg.step3Dur, ease: "osmo" }, t3 + cfg.heroDelay);
+    tl.to(heroImages, { scale: 1, duration: cfg.step3Dur + 0.3, ease: "expo.out" }, t3 + cfg.heroDelay);
+
+    // step 4: the menu button appears
+    tl.to(navPieces, { clipPath: open, duration: cfg.navDur, ease: "expo.out" }, "-=0.35");
+  } catch (e) {
+    console.error("[case intro]", e);
+    finish();
+  }
+}// =====================================================
+// Init
+// =====================================================
+
+// =====================================================
+// Media + text sections: masked reveal + the two slots scroll at different paces
+// =====================================================
+let mediaTextMM = null;
+
+function initMediaText() {
+  if (mediaTextMM) mediaTextMM.revert(); // removes earlier triggers before creating new ones
+  const sections = Array.from(document.querySelectorAll("[data-media-section]")).filter((s) => s.offsetParent);
+  if (!sections.length) return;
+
+  gsap.registerPlugin(ScrollTrigger);
+
+  // ================= SETTINGS =================
+  // reveal
+  //   from:         side the mask opens from ("bottom" | "top" | "left" | "right")
+  //   revealStart:  when the reveal plays ("top 80%" = the section's top is 80% down the screen)
+  //   slotDelay:    delay between the first slot and the second
+  //   mediaScale:   the image / video inside settles from this scale down to 1
+  // pace (the lagging slot): starts startOffset px lower and ends endOffset px higher than the other one
+  //   scrub:        smoothing of the scroll link, in seconds
+  const DESKTOP = {
+    from: "bottom", revealStart: "top 80%", revealDur: 1.5, revealEase: "expo.out", slotDelay: 0.15, mediaScale: 1.15,
+    startOffset: 120, endOffset: 60, scrub: 0.6,
+  };
+  const MOBILE = {
+    ...DESKTOP, revealStart: "top 88%", mediaScale: 1.1,
+    startOffset: 30, endOffset: 15, // the same pace difference, much more subtle
+  };
+  // ============================================
+
+  const clips = {
+    bottom: "inset(100% 0% 0% 0%)",
+    top: "inset(0% 0% 100% 0%)",
+    left: "inset(0% 100% 0% 0%)",
+    right: "inset(0% 0% 0% 100%)",
+  };
+  const open = "inset(0% 0% 0% 0%)";
+
+  const mm = (mediaTextMM = gsap.matchMedia());
+
+  mm.add(
+    { motion: "(prefers-reduced-motion: no-preference)", mobile: "(max-width: 767px)" },
+    (context) => {
+      if (!context.conditions.motion) return;
+      const cfg = context.conditions.mobile ? MOBILE : DESKTOP;
+
+      sections.forEach((section, si) => {
+        const slots = Array.from(section.querySelectorAll("[data-media-slot]"));
+        if (!slots.length) return;
+
+        // ---- masked reveal, played once ----
+        const medias = slots.map((slot) => Array.from(slot.querySelectorAll("img, video")));
+        slots.forEach((slot, i) => {
+          gsap.set(slot, { clipPath: clips[cfg.from] || clips.bottom });
+          gsap.set(medias[i], { scale: cfg.mediaScale });
+        });
+
+        const tl = gsap.timeline({
+          scrollTrigger: { trigger: section, start: cfg.revealStart, once: true },
+        });
+        slots.forEach((slot, i) => {
+          tl.to(slot, { clipPath: open, duration: cfg.revealDur, ease: cfg.revealEase, clearProps: "clipPath" }, i * cfg.slotDelay);
+          tl.to(medias[i], { scale: 1, duration: cfg.revealDur + 0.2, ease: cfg.revealEase, clearProps: "transform" }, i * cfg.slotDelay);
+        });
+
+        // ---- the two slots scroll at different paces ----
+        // the first section on the page: the second slot lags. The next section: the first slot lags (reversed).
+        const reversed = si % 2 === 1;
+        const lagging = slots[reversed ? 0 : 1];
+        if (!lagging) return;
+
+        gsap.fromTo(
+          lagging,
+          { y: cfg.startOffset },
+          {
+            y: -cfg.endOffset,
+            ease: "none",
+            scrollTrigger: {
+              trigger: section,
+              start: "top bottom",
+              end: "bottom top",
+              scrub: cfg.scrub,
+              invalidateOnRefresh: true,
+            },
+          }
+        );
+      });
+    }
+  );
+}
+
+
+function initAll() {
+  [
+    initCaseStudyIntro,
+    initScalingHamburgerNavigation,
+    initMediaText,
+    initDataClass,
+    initScalingHamburgerNavigation,
+    initCardVideos,
+    initLiquidGlassCarousel,
+    initLineRevealTestimonials,
+    initTitleReveal,
+    initSelectedTextReveals,
+    initImageParallax,
+    initBioScroll,
+    initShowreel,
+    initBrandReveal,
+    initMockupGrid,
+  ].forEach((fn) => {
+    try {
+      const result = fn();
+      if (result && typeof result.catch === "function") {
+        result.catch((e) => console.error("[init]", fn.name, e));
+      }
+    } catch (e) {
+      console.error("[init]", fn.name, e);
+    }
+  });
+}
+
+// Runs right away if the page is already parsed (how Slater usually loads), otherwise waits for it
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initAll);
+} else {
+  initAll();
+}
