@@ -399,7 +399,7 @@
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
         const top0s = X * vh + textH - fs * 0.7;
         const n = cards.length + (reel ? 1 : 0);
-        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [-1, 0] : [0.1 + (k - 1) * 0.125, 0.3 + (k - 1) * 0.125]));
+        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.16] : [0.1 + (k - 1) * 0.125, 0.3 + (k - 1) * 0.125]));
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
         // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
         const stackH = (n - 1) * GAP + h;
@@ -462,7 +462,8 @@
         apply = (p) => {
           const pa = clamp01(p / fA);
           const pb = clamp01((p - fA) / (1 - fA));
-          const top0 = top0s - PAR * vh * DA * pa; // the pile stops once it is centred; the reel then opens over it
+          const top0 = top0s - PAR * D * p; // the pile always travels with the text, a touch faster
+          const top0r = top0s - PAR * vh * DA * pa; // the reel rides with it until the pile is centred, then holds the centre
           const slotY = (k) => top0 + k * GAP + h / 2 - vh / 2;
           const arrive = (k) => outCubic(clamp01((pa - win[k][0]) / (win[k][1] - win[k][0])));
           cards.forEach((card, k) => {
@@ -476,7 +477,7 @@
           if (reel) {
             const k = cards.length;
             const x2 = inOut(clamp01((pb - 0.1) / 0.9));
-            const y = lerp(yFromC, slotY(k), arrive(k)) * (1 - x2); // part of the pile (same spacing) until the pile is centred, then it eases to the exact centre as it opens
+            const y = lerp(yFromC, top0r + k * GAP + h / 2 - vh / 2, arrive(k)) * (1 - x2); // part of the pile (same spacing) until the pile is centred, then it eases to the exact centre as it opens while the rest leaves with the text
             const sc = lerp(ss, 1, x2);
             const cx = lerp(cropX, 0, x2).toFixed(2);
             const cy = lerp(cropY, 0, x2).toFixed(2);
