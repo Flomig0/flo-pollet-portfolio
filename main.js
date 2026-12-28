@@ -1791,6 +1791,7 @@ async function initLiquidGlassCarousel() {
     wrapper.setAttribute("data-glass-carousel", "canvas");
     bindTextures();
     showActive(0);
+    applyGrowVars();
     tick();
 
     function destroy() {
