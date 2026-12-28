@@ -292,7 +292,7 @@
       float d = v - (1.0 - uProg);
       float env = exp(-d * d / (2.0 * 0.34 * 0.34));
       float wob = 0.55 * sin(q.x * 4.2 + v * 2.6) + 0.25 * sin(q.x * 9.0 - v * 5.0);
-      p.z += uRip * uSize.y * 0.1 * env * sin(d * 6.0 + wob);
+      p.z += uRip * uSize.y * 0.2 * env * sin(d * 6.0 + wob);
       return p;
     }
 
@@ -1019,7 +1019,8 @@
     uniform sampler2D uTex;
     uniform vec2 uRes, uMouse, uPull;
     uniform vec4 uRect;      // the DOM image inside the card: left, top, width, height (px, top-down)
-    uniform float uTexA, uAmt, uTime, uMove;
+    uniform float uTexA, uAmt, uTime, uMove, uTau;
+    uniform vec2 uOrigin;
     varying vec2 vUv;
     void main() {
       vec2 px = vec2(vUv.x * uRes.x, (1.0 - vUv.y) * uRes.y);
@@ -1031,7 +1032,17 @@
       vec2 s = px;
       s -= d * fall * 0.2 * uAmt;                                       // lens: the picture swells under the cursor
       s -= uPull * fall * 0.6 * uAmt;                                   // dragged behind the cursor, settles when it stops
-      s += dir * sin(r * 0.03 - uTime * 2.4) * fall * (3.0 + 9.0 * uMove) * uAmt; // slow rings, stronger when the cursor moves
+      // one big ripple from the point where the cursor came in: a single wide crest and trough travelling across the picture, dying out
+      float md = max(uRes.x, uRes.y);
+      if (uTau >= 0.0) {
+        vec2 od = px - uOrigin;
+        float orr = length(od);
+        float R = (0.08 + uTau * 0.85) * md;
+        float x = orr - R;
+        float sg = 0.2 * md;
+        float amp = 0.045 * min(uRes.x, uRes.y) * exp(-1.5 * uTau) * smoothstep(0.0, 0.12, uTau);
+        s += od / max(orr, 1.0) * amp * sin(x * 6.2832 / (0.5 * md)) * exp(-x * x / (2.0 * sg * sg));
+      }
       vec2 uv = (s - uRect.xy) / uRect.zw;
       float ca = uRect.z / uRect.w;
       float tv;
@@ -1077,6 +1088,8 @@
           uAmt: { value: 0 },
           uTime: { value: 0 },
           uMove: { value: 0 },
+          uTau: { value: -1 },
+          uOrigin: { value: new THREE.Vector2(0, 0) },
         },
       });
       const scene = new THREE.Scene();
@@ -1100,6 +1113,8 @@
       let hovering = false;
       let shown = false;
       let amt = 0;
+      let rippleAt = -1;
+      let nowT = 0;
       const target = { x: -1000, y: -1000 };
       const smooth = { x: -1000, y: -1000 };
       const setShown = (on) => {
@@ -1113,6 +1128,8 @@
         const r = cont.getBoundingClientRect();
         target.x = smooth.x = e.clientX - r.left;
         target.y = smooth.y = e.clientY - r.top;
+        u.uOrigin.value.set(target.x, target.y);
+        rippleAt = nowT;
         hovering = true;
       });
       card.addEventListener("mousemove", (e) => {
@@ -1123,8 +1140,12 @@
       card.addEventListener("mouseleave", () => { hovering = false; });
       gsap.ticker.add((t, dt) => {
         const k = Math.min(3, (dt || 16.7) / 16.7);
+        nowT = t;
+        const tau = rippleAt >= 0 ? t - rippleAt : -1;
+        const rippling = tau >= 0 && tau < 2.8;
+        if (!rippling) rippleAt = -1;
         amt += ((hovering ? 1 : 0) - amt) * (1 - Math.pow(hovering ? 0.9 : 0.93, k));
-        if (!hovering && amt < 0.003) { amt = 0; setShown(false); return; }
+        if (!hovering && amt < 0.003 && !rippling) { amt = 0; setShown(false); return; }
         if (!u.uTex.value) return; // picture still loading: show the plain DOM image meanwhile
         const cr = cont.getBoundingClientRect();
         const w = Math.max(1, cr.width);
@@ -1141,6 +1162,7 @@
         u.uMouse.value.set(smooth.x, smooth.y);
         u.uRect.value.set(ir.left - cr.left, ir.top - cr.top, ir.width, ir.height);
         u.uAmt.value = amt;
+        u.uTau.value = rippling ? tau : -1;
         u.uTime.value = t;
         renderer.render(scene, cam);
         setShown(true);
