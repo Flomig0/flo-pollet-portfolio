@@ -1208,6 +1208,7 @@ async function initLiquidGlassCarousel() {
     })();
     const panelGeometry = new THREE.PlaneGeometry(1, 1, 6, 36); // segmented so a card can ripple while it grows
     const rippleClock = { value: 0 };
+    const scrollBend = { value: 0 }; // smoothed page-scroll velocity, bends the cards' trailing edge
     const pool = [];
     for (let r = 0; r < repeats; r++) {
       for (let i = 0; i < total; i++) {
@@ -1220,8 +1221,9 @@ async function initLiquidGlassCarousel() {
           sh.uniforms.uRip = ripU;
           sh.uniforms.uPh = phaseU;
           sh.uniforms.uRT = rippleClock;
+          sh.uniforms.uSB = scrollBend;
           sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;\nuniform float uRip;\nuniform float uPh;\nuniform float uRT;")
+            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;\nuniform float uRip;\nuniform float uPh;\nuniform float uRT;\nuniform float uSB;")
             .replace("#include <begin_vertex>", `#include <begin_vertex>
               vQ = uv;
               vSz = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
@@ -1231,6 +1233,8 @@ async function initLiquidGlassCarousel() {
               transformed.x += uRip * 0.16 * bw * sin(uPh);
               transformed.x += uRip * 0.035 * sin(uv.y * 3.14159) * cos(uPh * 1.7);
               transformed.y -= abs(uRip) * 0.05 * bw;
+              // scroll drag: the bottom edge sags in the middle while the page scrolls down (and lifts when scrolling up)
+              transformed.y -= uSB * 0.055 * sin(uv.x * 3.14159) * pow(1.0 - uv.y, 2.0);
             `);
           sh.fragmentShader = sh.fragmentShader
             .replace("#include <common>", "#include <common>\nuniform float uCornerPx;\nvarying vec2 vQ;\nvarying vec2 vSz;")
@@ -1833,6 +1837,12 @@ async function initLiquidGlassCarousel() {
 
       lensUniforms.uTime.value = performance.now() * 0.001;
       rippleClock.value = performance.now() * 0.001;
+      {
+        const v = window.__glRipple && window.__lenis ? window.__lenis.velocity || 0 : 0;
+        const tgt = Math.max(-1, Math.min(1, v / 35));
+        scrollBend.value += (tgt - scrollBend.value) * 0.12;
+        if (Math.abs(scrollBend.value) < 0.001) scrollBend.value = 0;
+      }
 
       renderer.setRenderTarget(rt);
       renderer.render(scene, camera);
