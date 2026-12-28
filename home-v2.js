@@ -49,9 +49,9 @@
     const css = document.createElement("style");
     css.textContent =
       ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
-      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:flex-end;justify-content:center}" +
+      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:flex-end !important;justify-content:center}" +
       ".v2-hero .glass-carousel.projects-carousel{margin-bottom:8px}" +
-      ".v2-hero .v2-header-container{width:100%;padding:0 0 48px;display:flex;flex-direction:column;align-items:center;text-align:center}" +
+      ".v2-hero .v2-header-container{margin-top:auto !important;width:100%;padding:0 0 48px;display:flex;flex-direction:column;align-items:center;text-align:center}" +
       ".v2-hero .v2-header-container .home-header{width:100%}" +
       ".v2-hero [data-v2-title]{text-align:center;transform-origin:50% 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
       "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
