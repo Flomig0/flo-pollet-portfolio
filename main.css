@@ -499,7 +499,6 @@ video[data-media-video] {
 /* Home V2: hero title waits for the carousel intro (falls back to visible after 8s) */
 [data-v2-title]{visibility:hidden;animation:v2-title-fallback 0s 8s forwards}
 @keyframes v2-title-fallback{to{visibility:visible}}
-[data-v2-bio]{contain:layout paint}
 
 [data-v2-reel]{pointer-events:auto}
 [data-v2-card]{will-change:transform}

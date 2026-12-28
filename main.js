@@ -1197,11 +1197,33 @@ async function initLiquidGlassCarousel() {
       return ((nearestIndex(value) % total) + total) % total;
     }
 
+    const cornerPx = (() => {
+      const probe = document.createElement("div");
+      probe.style.cssText = "position:absolute;visibility:hidden;width:var(--corner-radius--small, 0.25rem)";
+      document.body.appendChild(probe);
+      const px = probe.getBoundingClientRect().width || 4;
+      probe.remove();
+      return px;
+    })();
     const panelGeometry = new THREE.PlaneGeometry(1, 1);
     const pool = [];
     for (let r = 0; r < repeats; r++) {
       for (let i = 0; i < total; i++) {
         const mat = new THREE.MeshBasicMaterial({ color: 0xdddddd, transparent: true });
+        // rounded corners using the site's "Corner Radius / Small" variable
+        mat.onBeforeCompile = (sh) => {
+          sh.uniforms.uCornerPx = { value: cornerPx };
+          sh.vertexShader = sh.vertexShader
+            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;")
+            .replace("#include <begin_vertex>", "#include <begin_vertex>\nvQ = uv;\nvSz = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));");
+          sh.fragmentShader = sh.fragmentShader
+            .replace("#include <common>", "#include <common>\nuniform float uCornerPx;\nvarying vec2 vQ;\nvarying vec2 vSz;")
+            .replace("#include <dithering_fragment>", `#include <dithering_fragment>
+              vec2 hs = vSz * 0.5;
+              vec2 qq = abs((vQ - 0.5) * vSz) - (hs - uCornerPx);
+              float dd = length(max(qq, 0.0)) + min(max(qq.x, qq.y), 0.0) - uCornerPx;
+              gl_FragColor.a *= 1.0 - smoothstep(-0.75, 0.75, dd);`);
+        };
         const mesh = new THREE.Mesh(panelGeometry, mat);
         mesh.visible = false;
         scene.add(mesh);

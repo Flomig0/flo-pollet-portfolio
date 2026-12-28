@@ -9,6 +9,15 @@
   gsap.registerPlugin(ScrollTrigger);
   if (window.SplitText) gsap.registerPlugin(SplitText);
 
+  // the site's own corner radius ("Corner Radius / Small" variable), so every image and video matches
+  const cornerPx = () => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;width:var(--corner-radius--small, 0.25rem)";
+    document.body.appendChild(probe);
+    const px = probe.getBoundingClientRect().width || 4;
+    probe.remove();
+    return px;
+  };
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let introSeen = false;
   try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
@@ -103,7 +112,7 @@
   const FRAG = `
     uniform sampler2D uTex;
     uniform vec2 uSize;
-    uniform float uImg, uOpacity, uDisp;
+    uniform float uImg, uOpacity, uDisp, uRadius;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
@@ -120,7 +129,12 @@
       // liquid feel: the picture is nudged by the surface slope, the same for every colour channel
       vec3 col = texture2D(uTex, cover(vUv) + n.xy * uDisp * 0.035).rgb;
       if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
-      gl_FragColor = vec4(col, uOpacity);
+      // rounded corners, same radius as the rest of the site (in screen px of the flat sheet)
+      vec2 half = uSize * 0.5;
+      vec2 q = abs((vUv - 0.5) * uSize) - (half - uRadius);
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+      float mask = 1.0 - smoothstep(-0.75, 0.75, d);
+      gl_FragColor = vec4(col, uOpacity * mask);
       #include <colorspace_fragment>
     }
   `;
@@ -170,6 +184,7 @@
           uOpacity: { value: 0 },
           uBend: { value: 0 },
           uDisp: { value: 0 },
+          uRadius: { value: cornerPx() },
         },
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -462,13 +477,13 @@
             scale: startScale,
             rotation: -6,
             y: () => vh() * 0.2,
-            clipPath: () => `inset(0% ${crop()}% 0% ${crop()}% round 2px)`,
+            clipPath: () => `inset(0% ${crop()}% 0% ${crop()}% round ${cornerPx()}px)`,
           },
           {
             scale: 1,
             rotation: 0,
             y: 0,
-            clipPath: "inset(0% 0% 0% 0% round 12px)",
+            clipPath: `inset(0% 0% 0% 0% round ${cornerPx()}px)`,
             ease: "expo.inOut",
             duration: 0.9,
           },
