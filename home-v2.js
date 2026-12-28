@@ -388,9 +388,14 @@
 
         // 1. the stage reaches up behind the bio text so the prints overlap it, as in the design
         const all = P.items.concat([P.reel]);
-        const minTop = Math.min(...all.map((a) => a[1] - a[3] / 2));
-        const yTop = (minTop - P.textBottom) * f - 40; // stage top, relative to the end of the bio text
-        const Y = (cy) => (cy - P.textBottom) * f - yTop; // centre of a print, inside the stage
+        const minT = Math.min(...all.map((a) => a[1] - a[3] / 2));
+        const maxB = Math.max(...all.map((a) => a[1] + a[3] / 2));
+        // on a short or narrow window the prints would sit too close together to be seen one by one,
+        // so the vertical gaps between them open up until the collage is about a screen tall
+        const ky = Math.min(1.5, Math.max(1, vh / ((maxB - minT) * f)));
+        const Yr = (cy) => (cy - P.textBottom) * ky * f; // centre of a print, relative to the end of the bio text
+        const yTop = Math.min(...all.map((a) => Yr(a[1]) - (a[3] * f) / 2)) - 40; // stage top, same reference
+        const Y = (cy) => Yr(cy) - yTop; // centre of a print, inside the stage
 
         stage.style.marginTop = "0px";
         const textBottom = textEl ? textEl.getBoundingClientRect().bottom + window.scrollY : absTop();
@@ -398,7 +403,7 @@
 
         // 2. when each print lands (in scroll px from the stage top): one after another, never together
         const win = 0.5 * vh;
-        const gap = 0.26 * vh;
+        const gap = 0.14 * vh;
         const order = P.items.map((_, i) => i).sort((a, b) => P.items[a][1] - P.items[b][1]);
         const plan = new Array(P.items.length);
         let prevS = -Infinity;
