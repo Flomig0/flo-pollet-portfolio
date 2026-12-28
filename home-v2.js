@@ -28,6 +28,13 @@
     return x - Math.floor(x);
   };
 
+  // the bio keeps its two highlighted phrases but the scroll-drawn underline is gone on Home V2
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = ".home-bio-span{background-image:none !important}";
+    document.head.appendChild(st);
+  })();
+
   // ---------- 1. hero landing: logo, strip, title, growing carousel ----------
   const LOGO_SVG =
     '<svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
