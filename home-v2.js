@@ -282,6 +282,7 @@
     [0.15, 0.28, -8, 1.05],
     [-0.2, -0.04, 4, 0.9],
   ];
+  const REEL_SLOT = [0.03, 0.05, -4, 1.0]; // the showreel is the last print of the pile
   const ORDER = [2, 0, 1, 3, 4, 5, 6, 7]; // which print lands first
 
   async function initBioScene() {
@@ -441,6 +442,47 @@
         );
       });
 
+      // the showreel is one of the prints: same entrance, last to land, near the middle of the pile
+      const cardW = () => (mobile ? 12 : 17) * 16;
+      const cardH = () => (mobile ? 15 : 22) * 16;
+      const startScale = () => (reel ? Math.min(1, cardH() / Math.max(1, reel.offsetHeight)) : 1);
+      const crop = () => {
+        const frac = Math.min(1, cardW() / Math.max(1, reel.offsetWidth * startScale()));
+        return Math.max(0, ((1 - frac) / 2) * 100).toFixed(2);
+      };
+      // clip radius is in the reel's own (scaled-down) space, so divide to land on the site radius
+      const cardClip = () => `inset(0% ${crop()}% 0% ${crop()}% round ${(cornerPx() / startScale()).toFixed(2)}px)`;
+      if (reel) {
+        const k = cards.length;
+        const [rx0, ry0, rr, rs] = REEL_SLOT;
+        const dir = rx0 < 0 ? -1 : 1;
+        entry.fromTo(
+          reel,
+          {
+            x: () => rx0 * vw() * xk * 1.6 + 0.35 * vw(),
+            y: () => vh() * 0.9,
+            rotation: dir * 34,
+            scale: () => startScale() * 0.7 * sk,
+            scaleY: 1.4,
+            autoAlpha: 0,
+            clipPath: cardClip,
+            zIndex: k + 1,
+          },
+          {
+            x: () => rx0 * vw() * xk,
+            y: () => ry0 * vh(),
+            rotation: rr,
+            scale: () => startScale() * rs * sk,
+            scaleY: 1,
+            autoAlpha: 1,
+            clipPath: cardClip,
+            ease: "expo.out",
+            duration: per,
+          },
+          k * stagger
+        );
+      }
+
       // 2. pinned: a short hold, the prints lift away, the showreel opens up from the same spot
       const tl = gsap.timeline({
         defaults: { ease: "none" },
@@ -463,31 +505,29 @@
       });
 
       if (reel) {
-        const cardW = () => (mobile ? 12 : 17) * 16;
-        const cardH = () => (mobile ? 15 : 22) * 16;
-        const startScale = () => Math.min(1, cardH() / Math.max(1, reel.offsetHeight));
-        const crop = () => {
-          const frac = Math.min(1, cardW() / Math.max(1, reel.offsetWidth * startScale()));
-          return Math.max(0, ((1 - frac) / 2) * 100).toFixed(2);
-        };
-        tl.fromTo(reel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.12 }, exitAt + 0.15);
+        // the reel stays put while the other prints lift away, then opens up from where it sits
+        const [rx0, ry0, rr, rs] = REEL_SLOT;
         tl.fromTo(
           reel,
           {
-            scale: startScale,
-            rotation: -6,
-            y: () => vh() * 0.2,
-            clipPath: () => `inset(0% ${crop()}% 0% ${crop()}% round ${cornerPx()}px)`,
+            x: () => rx0 * vw() * xk,
+            y: () => ry0 * vh(),
+            scale: () => startScale() * rs * sk,
+            rotation: rr,
+            scaleY: 1,
+            clipPath: cardClip,
           },
           {
+            x: 0,
+            y: 0,
             scale: 1,
             rotation: 0,
-            y: 0,
+            scaleY: 1,
             clipPath: `inset(0% 0% 0% 0% round ${cornerPx()}px)`,
             ease: "expo.inOut",
             duration: 0.9,
           },
-          exitAt + 0.15
+          exitAt + 0.1
         );
       }
       tl.to({}, { duration: 0.35 });
