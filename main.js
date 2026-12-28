@@ -1239,7 +1239,7 @@ async function initLiquidGlassCarousel() {
               float sb = abs(uSB);
               float wx = (modelMatrix * vec4(transformed, 1.0)).x;
               float wv = 0.5 + 0.5 * sin(wx * 0.0045 - uRT * 2.6);
-              float pinch = sb * (0.022 * sin(uv.x * 3.14159) + 0.03 * wv);
+              float pinch = sb * (0.018 * sin(uv.x * 3.14159) + 0.08 * wv);
               transformed.y -= pinch * uv.y * uv.y;
               transformed.y += pinch * (1.0 - uv.y) * (1.0 - uv.y);
             `);
