@@ -1152,7 +1152,6 @@
         cam.aspect = CW / CH;
         cam.position.z = CH / 2 / Math.tan((FOV * Math.PI) / 360); // the card's plane maps 1:1 to screen pixels
         cam.updateProjectionMatrix();
-        mesh.scale.set(w, h, 1);
         u.uSize.value.set(w, h);
         const ir = imgs.find((i) => getComputedStyle(i).display !== "none").getBoundingClientRect();
         u.uRect.value.set(ir.left - cr.left, ir.top - cr.top, ir.width, ir.height);
