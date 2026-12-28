@@ -290,9 +290,9 @@
       // at the start the disturbance sits at the top edge, at the end it has reached the bottom edge.
       // The phase is tied to the sheet's progress (no clock), and a slow sideways wobble keeps the crests from being ruler-straight.
       float d = v - (1.0 - uProg);
-      float env = exp(-d * d / (2.0 * 0.34 * 0.34));
+      float env = exp(-d * d / (2.0 * 0.68 * 0.68));
       float wob = 0.55 * sin(q.x * 4.2 + v * 2.6) + 0.25 * sin(q.x * 9.0 - v * 5.0);
-      p.z += uRip * uSize.y * 0.2 * env * sin(d * 6.0 + wob);
+      p.z += uRip * uSize.y * 0.1 * env * sin(d * 3.0 + wob);
       return p;
     }
 
@@ -1030,8 +1030,6 @@
       float fall = exp(-r * r / (2.0 * sig * sig));
       vec2 dir = d / max(r, 1.0);
       vec2 s = px;
-      s -= d * fall * 0.2 * uAmt;                                       // lens: the picture swells under the cursor
-      s -= uPull * fall * 0.6 * uAmt;                                   // dragged behind the cursor, settles when it stops
       // one big ripple from the point where the cursor came in: a single wide crest and trough travelling across the picture, dying out
       float md = max(uRes.x, uRes.y);
       if (uTau >= 0.0) {
