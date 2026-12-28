@@ -200,7 +200,7 @@
           mat.uniforms.uImg.value = tex.image.width / tex.image.height;
         });
       }
-      return { el, mesh, mat, geo };
+      return { el, mesh, mat, geo, cw: 272, ch: 352 };
     });
 
     function resize() {
@@ -210,13 +210,12 @@
       camera.aspect = W / H;
       camera.position.z = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
       camera.updateProjectionMatrix();
-      const first = cards[0];
-      cw = first.offsetWidth || 272;
-      ch = first.offsetHeight || 352;
       items.forEach((it) => {
+        it.cw = it.el.offsetWidth || 272;
+        it.ch = it.el.offsetHeight || 352;
         it.mesh.geometry.dispose();
-        it.mesh.geometry = new THREE.PlaneGeometry(cw, ch, 30, 40);
-        it.mat.uniforms.uSize.value.set(cw, ch);
+        it.mesh.geometry = new THREE.PlaneGeometry(it.cw, it.ch, 30, 40);
+        it.mat.uniforms.uSize.value.set(it.cw, it.ch);
       });
     }
 
@@ -236,8 +235,8 @@
         m.visible = true;
         const sc = get(el, "scale");
         const scY = get(el, "scaleY");
-        const cx = get(el, "x") + ((get(el, "xPercent") + 50) / 100) * cw;
-        const cy = get(el, "y") + ((get(el, "yPercent") + 50) / 100) * ch;
+        const cx = get(el, "x") + ((get(el, "xPercent") + 50) / 100) * it.cw;
+        const cy = get(el, "y") + ((get(el, "yPercent") + 50) / 100) * it.ch;
         const st = states[i];
         m.position.set(cx, -cy, i * 2);
         m.rotation.set(st.rx, st.ry, (-get(el, "rotation") * Math.PI) / 180);
@@ -271,19 +270,32 @@
   }
 
   // ---------- 2 + 3. collage and showreel ----------
-  // layout of the 8 prints as fractions of the viewport: x, y, rotation, size
+  // The collage follows a diagonal path: prints land one after another from top right to bottom left,
+  // landscape and portrait mixed, and the showreel is the last one, bottom left.
+  // x, y: centre as fractions of the viewport (from its middle) / rotation (deg) / scale / width, height (rem)
   const LAYOUT = [
-    [-0.3, -0.2, -9, 1.05],
-    [0.29, -0.22, 7, 0.95],
-    [-0.06, 0.02, -3, 1.3],
-    [0.34, 0.2, 11, 0.95],
-    [-0.35, 0.24, 6, 1.0],
-    [0.08, -0.3, -6, 0.8],
-    [0.15, 0.28, -8, 1.05],
-    [-0.2, -0.04, 4, 0.9],
+    [0.28, -0.15, 4, 1.0, 17, 21], // 1. portrait, top right
+    [0.2, -0.01, -3, 1.0, 20, 14], // 2. landscape
+    [0.1, 0.07, 5, 1.0, 18, 12], //   3. landscape
+    [0.0, 0.14, -11, 1.0, 17, 13], //  4. almost square, tilted
+    [-0.11, 0.1, 2, 1.0, 14, 15], //   5. near square
+    [-0.22, 0.19, -4, 1.0, 13, 16], // 6. portrait
+    [-0.04, -0.06, 8, 1.0, 11, 14], // 7. small portrait filling the middle
   ];
-  const REEL_SLOT = [0.03, 0.05, -4, 1.0]; // the showreel is the last print of the pile
-  const ORDER = [2, 0, 1, 3, 4, 5, 6, 7]; // which print lands first
+  const REEL_SLOT = [-0.34, 0.24, -1, 1.0]; // the showreel is the last print, bottom left
+  // "?collage=trail": prints land where the cursor is instead of on the path
+  const TRAIL = /[?&]collage=trail/.test(location.search);
+  const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, moved: false };
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      if (e.pointerType === "touch") return;
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+      pointer.moved = true;
+    },
+    { passive: true }
+  );
 
   async function initBioScene() {
     const section = document.querySelector("[data-v2-bio]");
@@ -378,6 +390,11 @@
       const vh = () => window.innerHeight;
       const xk = mobile ? 1.9 : 1;
       const sk = mobile ? 0.72 : 1;
+      cards.forEach((c, n) => {
+        const L = LAYOUT[n];
+        c.style.width = L[4] * 1.25 + "rem";
+        c.style.height = L[5] * 1.25 + "rem";
+      });
 
       gsap.set(cards, { xPercent: -50, yPercent: -50, autoAlpha: 1, force3D: true });
       if (reel) gsap.set(reel, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true });
@@ -406,45 +423,55 @@
       });
       const per = 0.5;
       const stagger = 0.1;
+      // where a print comes to rest: on the path, or (trail mode) under the cursor with a little scatter
+      const tweens = [];
+      const restX = (n, L) => () =>
+        TRAIL ? pointer.x - vw() / 2 + (n % 2 ? 1 : -1) * 18 * (n % 3) : L[0] * vw() * xk;
+      const restY = (n, L) => () =>
+        TRAIL ? pointer.y - vh() / 2 + ((n % 3) - 1) * 14 : L[1] * vh();
       cards.forEach((card, n) => {
-        const slot = ORDER.indexOf(n);
-        const k = slot < 0 ? n : slot;
-        const [lx, ly, lr, ls] = LAYOUT[k];
-        const dir = lx < 0 ? -1 : 1;
-        entry.fromTo(
-          card,
-          {
-            x: () => lx * vw() * xk * 1.6,
-            y: () => vh() * 0.9,
-            rotation: dir * 34,
-            scale: 0.7 * sk,
-            scaleY: 1.4,
-            zIndex: k + 1,
-          },
-          {
-            x: () => lx * vw() * xk,
-            y: () => ly * vh(),
-            rotation: lr,
-            scale: ls * sk,
-            scaleY: 1,
-            ease: "expo.out",
-            duration: per,
-          },
-          k * stagger
+        const k = n;
+        const L = LAYOUT[n];
+        const lr = L[2];
+        const ls = L[3];
+        const rx = restX(n, L);
+        const ry = restY(n, L);
+        tweens.push(
+          entry.fromTo(
+            card,
+            {
+              x: () => rx() + vw() * 0.7,
+              y: () => ry() + vh() * 0.3,
+              rotation: lr + 26,
+              scale: 0.7 * sk,
+              scaleY: 1.4,
+              zIndex: k + 1,
+            },
+            {
+              x: rx,
+              y: ry,
+              rotation: lr,
+              scale: ls * sk,
+              scaleY: 1,
+              ease: "expo.out",
+              duration: per,
+            },
+            k * stagger
+          )
         );
         // the sheet starts rolled up and tilted in depth, and settles into a gently bent, slightly tilted print
         const sgn = k % 2 ? 1 : -1;
         entry.fromTo(
           states[n],
-          { bend: 0.85, rx: 0.5, ry: dir * 0.55 },
+          { bend: 0.85, rx: 0.5, ry: 0.55 },
           { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power2.out", duration: per * 2.4 },
           k * stagger
         );
       });
 
       // the showreel is one of the prints: same entrance, last to land, near the middle of the pile
-      const cardW = () => (mobile ? 12 : 17) * 16;
-      const cardH = () => (mobile ? 15 : 22) * 16;
+      const cardW = () => (mobile ? 17 : 30) * 16;
+      const cardH = () => (mobile ? 11 : 19.4) * 16;
       const startScale = () => (reel ? Math.min(1, cardH() / Math.max(1, reel.offsetHeight)) : 1);
       const crop = () => {
         const frac = Math.min(1, cardW() / Math.max(1, reel.offsetWidth * startScale()));
@@ -455,32 +482,45 @@
       if (reel) {
         const k = cards.length;
         const [rx0, ry0, rr, rs] = REEL_SLOT;
-        const dir = rx0 < 0 ? -1 : 1;
-        entry.fromTo(
-          reel,
-          {
-            x: () => rx0 * vw() * xk * 1.6 + 0.35 * vw(),
-            y: () => vh() * 0.9,
-            rotation: dir * 34,
-            scale: () => startScale() * 0.7 * sk,
-            scaleY: 1.4,
-            autoAlpha: 0,
-            clipPath: cardClip,
-            zIndex: k + 1,
-          },
-          {
-            x: () => rx0 * vw() * xk,
-            y: () => ry0 * vh(),
-            rotation: rr,
-            scale: () => startScale() * rs * sk,
-            scaleY: 1,
-            autoAlpha: 1,
-            clipPath: cardClip,
-            ease: "expo.out",
-            duration: per,
-          },
-          k * stagger
+        const rrx = () => (TRAIL ? pointer.x - vw() / 2 : rx0 * vw() * xk);
+        const rry = () => (TRAIL ? pointer.y - vh() / 2 : ry0 * vh());
+        tweens.push(
+          entry.fromTo(
+            reel,
+            {
+              x: () => rrx() + vw() * 0.7,
+              y: () => rry() + vh() * 0.3,
+              rotation: rr + 26,
+              scale: () => startScale() * 0.7 * sk,
+              scaleY: 1.4,
+              autoAlpha: 0,
+              clipPath: cardClip,
+              zIndex: k + 1,
+            },
+            {
+              x: rrx,
+              y: rry,
+              rotation: rr,
+              scale: () => startScale() * rs * sk,
+              scaleY: 1,
+              autoAlpha: 1,
+              clipPath: cardClip,
+              ease: "expo.out",
+              duration: per,
+            },
+            k * stagger
+          )
         );
+      }
+      if (TRAIL) {
+        // until a print starts to land, keep re-reading the cursor so it lands where the mouse is now
+        gsap.ticker.add(() => {
+          if (!pointer.moved) return;
+          pointer.moved = false;
+          tweens.forEach((tw) => {
+            if (tw.progress() === 0) tw.invalidate();
+          });
+        });
       }
 
       // 2. pinned: a short hold, the prints lift away, the showreel opens up from the same spot
@@ -507,28 +547,33 @@
       if (reel) {
         // the reel stays put while the other prints lift away, then opens up from where it sits
         const [rx0, ry0, rr, rs] = REEL_SLOT;
-        tl.fromTo(
-          reel,
-          {
-            x: () => rx0 * vw() * xk,
-            y: () => ry0 * vh(),
-            scale: () => startScale() * rs * sk,
-            rotation: rr,
-            scaleY: 1,
-            clipPath: cardClip,
-          },
-          {
-            x: 0,
-            y: 0,
-            scale: 1,
-            rotation: 0,
-            scaleY: 1,
-            clipPath: `inset(0% 0% 0% 0% round ${cornerPx()}px)`,
-            ease: "expo.inOut",
-            duration: 0.9,
-          },
-          exitAt + 0.1
-        );
+        const toFull = {
+          x: 0,
+          y: 0,
+          scale: 1,
+          rotation: 0,
+          scaleY: 1,
+          clipPath: `inset(0% 0% 0% 0% round ${cornerPx()}px)`,
+          ease: "expo.inOut",
+          duration: 0.9,
+        };
+        if (TRAIL) {
+          tl.to(reel, toFull, exitAt + 0.1);
+        } else {
+          tl.fromTo(
+            reel,
+            {
+              x: () => rx0 * vw() * xk,
+              y: () => ry0 * vh(),
+              scale: () => startScale() * rs * sk,
+              rotation: rr,
+              scaleY: 1,
+              clipPath: cardClip,
+            },
+            toFull,
+            exitAt + 0.1
+          );
+        }
       }
       tl.to({}, { duration: 0.35 });
 
