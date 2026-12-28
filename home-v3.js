@@ -62,6 +62,8 @@
       ".v2-hero .v2-header-container .home-header{width:100%}" +
       ".v2-hero [data-v2-title]{text-align:center;transform-origin:50% 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
       "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
+      // the showreel box follows the frame we size in JS (its own 16:9 / 4:5 ratio would leave the pause button short of the bottom)
+      "[data-v2-reel] .showreel{height:100%;aspect-ratio:auto}" +
       ".v2-logo{color:inherit;pointer-events:none}" +
       ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
       ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}" +
