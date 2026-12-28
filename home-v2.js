@@ -260,7 +260,7 @@
         u.uOpacity.value = op;
         // the print opens out at the bottom while it arrives, and a little more while you scroll fast
         it.v = (it.v || 0) + (vel - (it.v || 0)) * (0.1 - (i % 6) * 0.01);
-        u.uBend.value = Math.max(0, st.bend) + Math.abs(it.v) * 0.45;
+        u.uBend.value = Math.max(0, st.bend); // bend depends only on where the print is on screen
         u.uH.value = H;
         u.uDisp.value = Math.min(0.4, u.uBend.value * 0.5);
       });
@@ -326,15 +326,8 @@
       return;
     }
 
-    // the reel leaves the pile and lives in its own one-screen stage right below it, so it comes up from the bottom like any other content
-    let reelStage = null;
-    if (reel) {
-      reelStage = document.createElement("div");
-      reelStage.setAttribute("data-v2-reel-stage", "");
-      Object.assign(reelStage.style, { position: "relative", width: "100%", pointerEvents: "none" });
-      holder.appendChild(reelStage);
-      reelStage.appendChild(reel);
-    }
+    // the reel is the last card of the pile: it arrives like the others, stays at the centre while they leave, then opens to the showreel frame
+    if (reel && getComputedStyle(stage).position === "static") stage.style.position = "relative";
 
     // WebGL paper layer; the DOM cards stay as invisible layout drivers (and the fallback if WebGL fails)
     let gl = null;
@@ -366,21 +359,16 @@
     mm.add({ desktop: "(min-width: 768px)", mobile: "(max-width: 767px)" }, (ctx) => {
       const mobile = ctx.conditions.mobile;
       let pin = null;
-      let pin2 = null;
       let apply = () => {};
-      let applyReel = () => {};
       let target = 0;
       let cur = 0;
-      let target2 = 0;
-      let cur2 = 0;
       let lastW = 0;
       let lastH = 0;
       let tickFn = null;
 
       function teardown() {
         if (pin) pin.kill(true);
-        if (pin2) pin2.kill(true);
-        pin = pin2 = null;
+        pin = null;
         if (tickFn) gsap.ticker.remove(tickFn);
         tickFn = null;
         states.forEach((st) => ((st.bend = 0), (st.rx = 0), (st.ry = 0)));
@@ -395,60 +383,91 @@
         lastH = vh;
         stage.style.height = vh + "px";
 
-        // --- the pile: same-size prints, centred; each older one shows a 4px edge above the next
+        // --- same-size portrait prints, centred; each newer one sits 4px lower than the one before, so a thin edge of the older one shows above it
         const w = mobile ? Math.min(vw * 0.72, 300) : Math.min(vw * 0.26, 390);
         const h = w * 1.25;
+        const GAP = 4;
         cards.forEach((card) => {
           card.style.width = Math.round(w) + "px";
           card.style.height = Math.round(h) + "px";
         });
         gsap.set(cards, { xPercent: -50, yPercent: -50, x: 0, autoAlpha: 0, force3D: true });
-        const D = vh * 1.25; // pinned scroll while the prints arrive
-        const win = cards.map((_, k) => (k === 0 ? [0, 0.2] : [0.16 + (k - 1) * 0.12, 0.36 + (k - 1) * 0.12]));
-        const rest = (settle) => vh - h * (0.85 + 0.15 * settle); // the last print bleeds off the bottom while arriving, then sits flush on the bottom edge
-        // the first print is anchored to the bio text (it overlaps the last line); the last one sits at the bottom of the screen;
-        // the others are spread evenly in between, so the gaps open up as the first one rises with the text
-        const textRect = textEl ? textEl.getBoundingClientRect() : { height: 0 };
-        const fs = textEl ? parseFloat(getComputedStyle(textEl).fontSize) || 40 : 40;
-        const top0s = 0.22 * vh + textRect.height - fs * 0.7;
 
-        apply = (p) => {
-          const settle = clamp01((p - 0.88) / 0.12);
-          const top0 = top0s - PAR * D * p;
-          const topLast = rest(settle);
-          cards.forEach((card, k) => {
-            const t = clamp01((p - win[k][0]) / (win[k][1] - win[k][0]));
-            const e = outCubic(t);
-            const slot = lerp(top0, topLast, k / (cards.length - 1));
-            const yRest = slot + h / 2 - vh / 2;
-            const yFrom = vh + 30 + h / 2 - vh / 2;
-            gsap.set(card, { y: lerp(yFrom, yRest, e), autoAlpha: t > 0 ? 1 : 0, zIndex: k + 1 });
-            states[k].bend = 1.25 * (1 - e); // opens out at the bottom while arriving, flat when it lands
-            states[k].rx = 0.2 * (1 - e);
-            states[k].ry = 0;
-          });
+        // scroll length: A = the prints arrive, B = the pile leaves and the reel opens (shorter on small screens)
+        const DA = mobile ? 0.85 : 1.15;
+        const DB = mobile ? 0.8 : 1.0;
+        const D = vh * (DA + DB);
+        const fA = DA / (DA + DB);
+        const n = cards.length + (reel ? 1 : 0);
+        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.18] : [0.14 + (k - 1) * 0.13, 0.34 + (k - 1) * 0.13]));
+
+        // the pin starts early: the bottom of the bio text is ~85% down the screen, and the first print comes up right under it
+        const textH = textEl ? textEl.getBoundingClientRect().height : 0;
+        const fs = textEl ? parseFloat(getComputedStyle(textEl).fontSize) || 40 : 40;
+        const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
+        const top0s = X * vh + textH - fs * 0.7;
+        const RISE = 0.45 * DA * vh; // the pile drifts up more slowly than the text, so it never looks static against it
+        const yFromC = vh + 30 + h / 2 - vh / 2; // centre offset of a print waiting just below the screen
+        const SHIFT = vh * 1.15;
+
+        // the bend is a function of where the print is on screen: full at the bottom edge, nothing from the middle upwards
+        const bendAt = (cy) => {
+          const c0 = 0.58 * vh;
+          const c1 = vh + 30 + h / 2;
+          const t = clamp01((cy - c0) / (c1 - c0));
+          return 1.25 * t * t * (3 - 2 * t);
         };
 
-        // --- the reel: comes up with the page, then at the centre of the screen it stays and opens to the full frame
-        if (reel && reelStage) {
-          reelStage.style.height = vh + "px";
-          const rw = mobile ? Math.min(vw * 0.84, 340) : Math.min(vw * 0.34, 500);
-          const rh = rw * 0.625;
-          const ss = Math.min(1, rh / Math.max(1, reel.offsetHeight));
-          const frac = Math.min(1, rw / Math.max(1, reel.offsetWidth * ss));
-          const crop = ((1 - frac) / 2) * 100;
+        // --- the reel: a portrait card like the others (centre crop of the film), then it opens to the full frame
+        let ss = 1;
+        let cropX = 0;
+        let cropY = 0;
+        let showing = false;
+        let reelRoot = null;
+        let reelBtn = null;
+        if (reel) {
+          const W = Math.max(1, reel.offsetWidth);
+          const H = Math.max(1, reel.offsetHeight);
+          ss = Math.max(h / H, w / W);
+          cropX = ((1 - Math.min(1, w / (W * ss))) / 2) * 100;
+          cropY = ((1 - Math.min(1, h / (H * ss))) / 2) * 100;
           reel.style.top = "50%";
-          gsap.set(reel, { xPercent: -50, yPercent: -50, x: 0, y: 0, autoAlpha: 1, force3D: true, zIndex: 20 });
-          const reelRoot = reel.querySelector("[data-showreel]");
-          const reelBtn = reelRoot && reelRoot.querySelector("[data-showreel-toggle]");
+          gsap.set(reel, { xPercent: -50, yPercent: -50, x: 0, y: 0, autoAlpha: 0, force3D: true, zIndex: 20 });
+          reelRoot = reel.querySelector("[data-showreel]");
+          reelBtn = reelRoot && reelRoot.querySelector("[data-showreel-toggle]");
           if (reelBtn) gsap.set(reelBtn, { autoAlpha: 0 });
           if (reelRoot) reelRoot.dataset.gate = "closed";
-          let showing = false;
-          applyReel = (q) => {
-            const x2 = inOut(clamp01((q - 0.12) / 0.88)); // a short hold, then it opens
+        }
+
+        apply = (p) => {
+          const pa = clamp01(p / fA);
+          const pb = clamp01((p - fA) / (1 - fA));
+          const move = inOut(clamp01(pb / 0.5));
+          const top0 = top0s - RISE * pa;
+          const slotY = (k) => top0 + k * GAP + h / 2 - vh / 2;
+          cards.forEach((card, k) => {
+            const t = clamp01((pa - win[k][0]) / (win[k][1] - win[k][0]));
+            const y = lerp(yFromC, slotY(k), outCubic(t)) - move * SHIFT;
+            gsap.set(card, { y, autoAlpha: t > 0 ? 1 : 0, zIndex: k + 1 });
+            const b = bendAt(vh / 2 + y);
+            states[k].bend = b;
+            states[k].rx = (0.2 * b) / 1.25;
+            states[k].ry = 0;
+          });
+          if (reel) {
+            const k = cards.length;
+            const t = clamp01((pa - win[k][0]) / (win[k][1] - win[k][0]));
+            const yArr = lerp(yFromC, slotY(k), outCubic(t));
+            const x2 = inOut(clamp01((pb - 0.45) / 0.55));
             const sc = lerp(ss, 1, x2);
-            const c = lerp(crop, 0, x2).toFixed(2);
-            gsap.set(reel, { scale: sc, clipPath: `inset(0% ${c}% 0% ${c}% round ${(cornerPx() / sc).toFixed(2)}px)` });
+            const cx = lerp(cropX, 0, x2).toFixed(2);
+            const cy = lerp(cropY, 0, x2).toFixed(2);
+            gsap.set(reel, {
+              y: lerp(yArr, 0, move),
+              scale: sc,
+              autoAlpha: t > 0 ? 1 : 0,
+              clipPath: `inset(${cy}% ${cx}% ${cy}% ${cx}% round ${(cornerPx() / sc).toFixed(2)}px)`,
+            });
             // the video only plays once the reel has opened up into the showreel frame
             const open = x2 >= (showing ? 0.75 : 0.92);
             if (open !== showing) {
@@ -459,14 +478,14 @@
                 reelRoot.dispatchEvent(new Event("showreelgate"));
               }
             }
-          };
-        }
+          }
+        };
 
-        // --- the pin starts when the bio text is near the top of the screen (22% down); the text itself scrolls at the normal speed
+        // --- the pin starts when the bio text is X down the screen; the text itself scrolls at the normal speed
         holder.style.marginTop = "0px";
         const stageTop = stage.getBoundingClientRect().top + window.scrollY;
         const textTop = textEl ? textEl.getBoundingClientRect().top + window.scrollY : stageTop;
-        holder.style.marginTop = Math.round(textTop - 0.22 * vh - stageTop) + "px";
+        holder.style.marginTop = Math.round(textTop - X * vh - stageTop) + "px";
 
         pin = ScrollTrigger.create({
           trigger: stage,
@@ -478,22 +497,9 @@
           invalidateOnRefresh: true,
           onUpdate: (self) => (target = self.progress),
         });
-        if (reelStage) {
-          pin2 = ScrollTrigger.create({
-            trigger: reelStage,
-            start: "top top",
-            end: () => "+=" + vh * 0.9,
-            pin: true,
-            pinSpacing: true,
-            invalidateOnRefresh: true,
-            onUpdate: (self) => (target2 = self.progress),
-          });
-        }
         ScrollTrigger.refresh();
         cur = target = pin.progress;
-        cur2 = target2 = pin2 ? pin2.progress : 0;
         apply(cur);
-        applyReel(cur2);
         // a light smoothing on top of the scroll, so quick flicks still glide
         tickFn = () => {
           if (Math.abs(target - cur) > 0.0002) {
@@ -502,13 +508,6 @@
           } else if (cur !== target) {
             cur = target;
             apply(cur);
-          }
-          if (Math.abs(target2 - cur2) > 0.0002) {
-            cur2 += (target2 - cur2) * 0.16;
-            applyReel(cur2);
-          } else if (cur2 !== target2) {
-            cur2 = target2;
-            applyReel(cur2);
           }
         };
         gsap.ticker.add(tickFn);
