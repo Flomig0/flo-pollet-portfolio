@@ -106,7 +106,6 @@
         const w = cs[cs.length - 1].getBoundingClientRect().right - cs[0].getBoundingClientRect().left;
         return Math.max(m, w);
       }, 1);
-      const sc = parseFloat(getComputedStyle(title).getPropertyValue("--v2-grow")) ;
       return Math.max(1, Math.min(3, (window.innerWidth * 0.95) / widest));
     };
     root.style.setProperty("--v2-grow", "1");
@@ -145,7 +144,7 @@
         const b = e.detail && e.detail.beat;
         for (let k = 1; k <= b; k++) onBeat(k);
       });
-      setTimeout(() => { for (let k = 1; k <= 4; k++) onBeat(k); root.style.removeProperty("--v2-grow"); }, 9000); // safety net
+      setTimeout(() => { if (done[1]) return; for (let k = 1; k <= 4; k++) onBeat(k); root.style.removeProperty("--v2-grow"); }, 12000); // safety net if the carousel never starts
     } else {
       for (let k = 1; k <= 4; k++) onBeat(k);
       root.style.removeProperty("--v2-grow");
