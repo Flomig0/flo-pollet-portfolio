@@ -1221,6 +1221,63 @@ async function initLiquidGlassCarousel() {
     let lastCenter = -1;
     let inView = true;
 
+    // ---- optional intro, opt in with data-glass-intro on the wrapper (three beats) ----
+    const introMode = wrapper.hasAttribute("data-glass-intro");
+    const introState = { p: introMode ? 0 : 1 };
+    const INTRO_SECONDS = 3.6;
+    let introStarted = !introMode;
+    let introDone = !introMode;
+    let introBeat = 0;
+    const introBorn = performance.now();
+    const clamp01 = (v) => Math.min(1, Math.max(0, v));
+    const easeOutExpo = (t) => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
+    const easeOutQuart = (t) => 1 - Math.pow(1 - t, 4);
+
+    function introEvent(beat) {
+      if (beat <= introBeat) return;
+      introBeat = beat;
+      wrapper.dispatchEvent(new CustomEvent("glassintro", { detail: { beat } }));
+    }
+
+    function maybeStartIntro(now) {
+      if (introStarted) return;
+      const waited = now - introBorn;
+      const heroReady = !!sources[0].tex;
+      const allReady = sources.every((s) => s.tex);
+      if (!(allReady || (heroReady && waited > 2500) || waited > 6000)) return;
+      introStarted = true;
+      const delay = parseFloat(wrapper.getAttribute("data-glass-intro-delay")) || 0.2;
+      gsap.to(introState, {
+        p: 1,
+        duration: INTRO_SECONDS,
+        delay,
+        ease: "none",
+        onStart: () => introEvent(1),
+        onUpdate: () => {
+          if (introState.p >= 0.34) introEvent(2);
+          if (introState.p >= 0.66) introEvent(3);
+        },
+        onComplete: () => {
+          introState.p = 1;
+          introEvent(3);
+        },
+      });
+    }
+
+    // seconds to wait before the caption shows, so it lands with the third beat
+    function introHold() {
+      if (!introMode || introState.p >= 0.66) return 0;
+      return introStarted ? (0.66 - introState.p) * INTRO_SECONDS : 2.6;
+    }
+
+    // beat 1: the lens starts strongly bent and settles flat
+    function applyIntroLens() {
+      const k = 1 - easeOutExpo(clamp01(introState.p / 0.32));
+      lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 2.2 * k);
+      lensUniforms.uDispersion.value = lensDispersion * (1 + 5 * k);
+      lensUniforms.uRimTangential.value = (narrow ? lensRimWaveNarrow : lensRimWave) * (1 + 1.6 * k);
+    }
+
     const dpr = renderer.getPixelRatio() || 1;
     const bufferW = () => Math.max(1, Math.round(W * dpr * rtQuality));
     const bufferH = () => Math.max(1, Math.round(H * dpr * rtQuality));
@@ -1310,8 +1367,34 @@ async function initLiquidGlassCarousel() {
         visibleSrc.add(i);
 
         const shrink = 1 - shrinkAmount * scrollEnergy;
-        const h = panelH * shrink;
-        const w = src.aspect * panelH * shrink;
+        let h = panelH * shrink;
+        let w = src.aspect * panelH * shrink;
+        let px = centerX;
+        let pz = 0;
+
+        if (introState.p < 1) {
+          const hero = Math.abs(centerX) < slotWidth(i) / 2;
+          if (hero) {
+            // beat 1: the first image arrives on its own
+            const s = 0.5 + 0.5 * easeOutExpo(clamp01(introState.p / 0.32));
+            w *= s;
+            h *= s;
+          } else {
+            // beat 2: the others slide out from behind it, nearest first
+            const far = Math.min(1, Math.abs(centerX) / W);
+            const local = clamp01((introState.p - 0.34 - far * 0.28) / 0.42);
+            if (local <= 0) {
+              p.mesh.visible = false;
+              return;
+            }
+            const e2 = easeOutQuart(local);
+            px = centerX * e2;
+            const s = 0.86 + 0.14 * e2;
+            w *= s;
+            h *= s;
+            pz = -Math.min(40, Math.abs(centerX) / 20);
+          }
+        }
 
         if (src.tex && !p.bound) {
           p.mat.map = src.tex;
@@ -1321,10 +1404,10 @@ async function initLiquidGlassCarousel() {
         }
 
         p.mesh.visible = true;
-        p.mesh.position.set(centerX, 0, 0);
+        p.mesh.position.set(px, 0, pz);
         p.mesh.scale.set(w, h, 1);
 
-        const sx = centerX + W / 2;
+        const sx = px + W / 2;
         const sy = H / 2;
         panelRects.push({
           left: sx - w / 2,
@@ -1510,7 +1593,7 @@ async function initLiquidGlassCarousel() {
       const content = items[index].querySelector("[data-glass-carousel-content]");
       if (captionEl && content) {
         captionEl.replaceChildren(content.cloneNode(true));
-        gsap.fromTo(captionEl, { yPercent: 25, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.4, ease: "power3.out" });
+        gsap.fromTo(captionEl, { yPercent: 25, autoAlpha: 0 }, { yPercent: 0, autoAlpha: 1, duration: 0.4, ease: "power3.out", delay: introHold() });
       }
     }
 
@@ -1572,6 +1655,13 @@ async function initLiquidGlassCarousel() {
       const norm = Math.min(1, Math.abs(rawSpeed) / Math.max(1, shrinkMax));
       const k = norm > scrollEnergy ? shrinkAttack : shrinkDecay;
       scrollEnergy += (norm - scrollEnergy) * k;
+
+      if (!introDone) {
+        maybeStartIntro(now);
+        lastInput = now; // no drifting until the intro is over
+        applyIntroLens();
+        if (introState.p >= 1) introDone = true;
+      }
 
       layout();
       refreshHover();
