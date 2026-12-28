@@ -1027,13 +1027,13 @@
       vec3 p = vec3(q * uSize, 0.0);
       float c = uProg * 1.6 - 0.3;                // centre of the wave: from above the top edge to below the bottom edge
       float d = v - c;
-      float env = exp(-d * d / (2.0 * 0.32 * 0.32));
-      float wob = 0.5 * sin(q.x * 4.2 + v * 2.6) + 0.25 * sin(q.x * 9.0 - v * 5.0);
-      float w = env * sin(d * 5.0 + wob);
+      float env = exp(-d * d / (2.0 * 0.5 * 0.5));          // one tall swell, about as long as the card itself
+      float wob = 0.5 * sin(q.x * 3.0 + v * 2.0) + 0.25 * sin(q.x * 6.0 - v * 3.0);
+      float w = env * (1.0 + 0.3 * wob);                     // a single crest, only slightly uneven across the width
       vW = w * uAmp;
-      p.z += uAmp * uSize.y * 0.05 * w;           // toward and away from you
-      p.x += uAmp * uSize.x * 0.012 * w;          // and a little sideways, so the frame wobbles
-      p.y += uAmp * uSize.y * 0.01 * w;
+      p.z += uAmp * uSize.y * 0.03 * w;           // toward and away from you
+      p.x += uAmp * uSize.x * 0.007 * w;          // and a little sideways, so the frame wobbles
+      p.y += uAmp * uSize.y * 0.006 * w;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
     }
   `;
@@ -1066,7 +1066,7 @@
     if (!document.querySelector("[data-projects-b] [data-gl-card]")) return;
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
     const loader = new THREE.TextureLoader();
-    const DURATION = 1.9; // seconds for the wave to cross the card
+    const DURATION = 1.3; // seconds for the wave to cross the card
     const FOV = 30;
     document.querySelectorAll("[data-projects-b] [data-gl-card]").forEach((card) => {
       const cont = card.querySelector(".home-project_project-1_image-container");
