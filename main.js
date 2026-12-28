@@ -1257,7 +1257,11 @@ async function initLiquidGlassCarousel() {
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = growMode ? 3.6 : 2.6;
+    // landing timeline in seconds: beat 1 rise 0 to 0.97, pause 0.4, beat 2 (title) 1.37 to 2.37, pause 0.5, beat 3 (growth) 2.87 to 4.57
+    const T_BEAT2 = 1.37;
+    const T_BEAT3 = 2.87;
+    const T_GROW = 1.7;
+    const INTRO_SECONDS = growMode ? T_BEAT3 + T_GROW + 0.03 : 2.6;
     let settleFrames = 0;
     let introStarted = !introMode;
     let introDone = !introMode;
@@ -1291,9 +1295,10 @@ async function initLiquidGlassCarousel() {
         onStart: () => introEvent(1),
         onUpdate: () => {
           if (growMode) {
-            if (introState.p >= 0.357) introEvent(2); // beat 2 after a pause
-            if (introState.p >= 0.657) introEvent(3); // beat 3 after another pause
-            if (introState.p >= 0.977) introEvent(4);
+            const t = introState.p * INTRO_SECONDS;
+            if (t >= T_BEAT2) introEvent(2); // beat 2 after a pause
+            if (t >= T_BEAT3) introEvent(3); // beat 3 after another pause
+            if (t >= T_BEAT3 + T_GROW) introEvent(4);
           } else {
             if (introState.p >= 0.16) introEvent(2);
             if (introState.p >= 0.5) introEvent(3);
@@ -1321,7 +1326,7 @@ async function initLiquidGlassCarousel() {
     const GROW_STAGGER = 0.047; // delay per card away from the centre
     const STRIP = 0.37; // the strip is this share of the final carousel height
     function growState() {
-      const g = clamp01((introState.p - 0.657) / 0.32);
+      const g = clamp01((introState.p * INTRO_SECONDS - T_BEAT3) / T_GROW);
       // gE follows the first card (it grows first), so the title is always pushed by the tallest card
       return { gRaw: g, gE: easeOutQuart(clamp01(g / GROW_SPAN)) };
     }
@@ -1492,8 +1497,8 @@ async function initLiquidGlassCarousel() {
         if (gl) {
           // landing: a strip of small cards rises from the bottom edge (centre first), then every card grows up out of it
           const dist = Math.min(1.5, Math.abs(glG) / Math.max(1, half / (glMap.avgSlot * STRIP)));
-          const delay = 0.1 * Math.pow(dist, 1.2); // the further from the centre, the later
-          const local = clamp01((introState.p - 0.01 - delay) / 0.16);
+          const delay = 0.36 * Math.pow(dist, 1.2); // seconds: the further from the centre, the later
+          const local = clamp01((introState.p * INTRO_SECONDS - 0.036 - delay) / 0.576);
           const eR = easeOutCubic(local);
           h *= glCard.s;
           w *= glCard.s;

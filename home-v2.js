@@ -122,11 +122,11 @@
         gsap.to(big, { clipPath: "inset(0% 0 0 0)", duration: 0.7, ease: "power3.out", delay: 0.1 });
       } else if (b === 2) {
         gsap.to(big, { clipPath: "inset(0 0 100% 0)", duration: 0.45, ease: "power3.out", onComplete: () => big.remove() });
-        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.6, ease: "power3.out", stagger: 0.025, delay: 0.1 });
+        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.5, ease: "power3.out", stagger: 0.015, delay: 0.1 });
         gsap.fromTo(
           split.chars,
           { color: (i) => colors[i % colors.length] },
-          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.03, delay: 0.1 }
+          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.015, delay: 0.1 }
         );
       } else if (b === 3) {
         gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.6, ease: "power3.out", delay: 0.3 });
