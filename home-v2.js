@@ -466,7 +466,7 @@
         const maxB = Math.max(...all.map((a) => a[1] + a[3] / 2));
         // on a short or narrow window the prints would sit too close together to be seen one by one,
         // so the vertical gaps between them open up until the collage is about a screen tall
-        const ky = FEEL_OLD ? Math.min(1.25, Math.max(1, vh / ((maxB - minT) * f))) : mobile ? 1.15 : Math.max(1.6, Math.min(2, vh / ((maxB - minT) * f)));
+        const ky = FEEL_OLD ? Math.min(1.25, Math.max(1, vh / ((maxB - minT) * f))) : mobile ? 1.15 : Math.max(1.2, Math.min(1.4, vh / ((maxB - minT) * f)));
         const Yr = (cy) => (cy - P.textBottom) * ky * f; // centre of a print, relative to the end of the bio text
         const yTop = Math.min(...all.map((a) => Yr(a[1]) - (a[3] * f) / 2)) - 40; // stage top, same reference
         const Y = (cy) => Yr(cy) - yTop; // centre of a print, inside the stage
