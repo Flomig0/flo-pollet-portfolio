@@ -33,10 +33,13 @@
     const colors = ["#CDCDCD", "#F3F3F3"];
     const original = getComputedStyle(title).color;
     const split = SplitText.create(title, {
-      type: "chars",
+      type: "lines,chars",
       mask: "chars",
       charsClass: "title-char",
+      linesClass: "title-line",
     });
+    // staircase: the second line steps in from the left
+    if (window.innerWidth >= 768 && split.lines[1]) split.lines[1].style.paddingLeft = "11vw";
     gsap.set(split.chars, { yPercent: 110, autoAlpha: 0 });
     title.style.visibility = "visible";
 
@@ -99,23 +102,40 @@
       return;
     }
 
-    // the text scrolls away on its own, with a quick mask reveal as it arrives
-    const text = section.querySelector("[data-v2-bio-text]");
-    if (text && window.SplitText) {
-      SplitText.create(text, {
-        type: "lines",
-        mask: "lines",
-        linesClass: "text-line",
-        autoSplit: true,
-        onSplit(self) {
-          return gsap.from(self.lines, {
-            yPercent: 110,
-            duration: 0.9,
-            ease: "expo.out",
-            stagger: 0.07,
-            scrollTrigger: { trigger: text, start: "top 85%", once: true },
-          });
-        },
+    // statement lines: quick mask reveal, then a slow opposite drift as you scroll past
+    const lines = Array.from(section.querySelectorAll("[data-v2-line]"));
+    const fades = Array.from(section.querySelectorAll("[data-v2-fade], [data-v2-bio-text]"));
+    if (lines.length && window.SplitText) {
+      lines.forEach((el, n) => {
+        SplitText.create(el, {
+          type: "lines",
+          mask: "lines",
+          autoSplit: true,
+          onSplit(self) {
+            return gsap.from(self.lines, {
+              yPercent: 115,
+              duration: 1,
+              ease: "expo.out",
+              delay: n * 0.08,
+              scrollTrigger: { trigger: el, start: "top 90%", once: true },
+            });
+          },
+        });
+        gsap.to(el, {
+          x: () => (n % 2 ? 1 : -1) * window.innerWidth * 0.06,
+          ease: "none",
+          scrollTrigger: { trigger: section, start: "top bottom", end: "bottom top", scrub: 0.6 },
+        });
+      });
+    }
+    if (fades.length) {
+      gsap.from(fades, {
+        yPercent: 60,
+        autoAlpha: 0,
+        duration: 0.9,
+        ease: "expo.out",
+        stagger: 0.08,
+        scrollTrigger: { trigger: lines[lines.length - 1] || section, start: "top 90%", once: true },
       });
     }
 
@@ -124,48 +144,46 @@
       const mobile = ctx.conditions.mobile;
       const vw = () => window.innerWidth;
       const vh = () => window.innerHeight;
-      const xk = mobile ? 1.9 : 1; // phones are narrow, so the prints sit wider apart in x
+      const xk = mobile ? 1.9 : 1;
       const sk = mobile ? 0.72 : 1;
 
       gsap.set(cards, { xPercent: -50, yPercent: -50, autoAlpha: 1, force3D: true });
       if (reel) gsap.set(reel, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true });
 
-      const tl = gsap.timeline({
+      const skewSetters = cards.map((c) => gsap.quickTo(c, "skewY", { duration: 0.5, ease: "power3.out" }));
+      const smear = (self) => {
+        const v = gsap.utils.clamp(-12, 12, self.getVelocity() / -200);
+        skewSetters.forEach((set) => set(v));
+      };
+
+      // 1. the prints land while the stage is still scrolling up, so there is never an empty screen
+      const entry = gsap.timeline({
         defaults: { ease: "none" },
         scrollTrigger: {
           trigger: stage,
-          start: "top top",
-          end: () => "+=" + Math.round(vh() * (mobile ? 2.2 : 2.6)),
-          pin: true,
+          start: "top 92%",
+          end: "top top",
           scrub: 0.5,
-          anticipatePin: 1,
           invalidateOnRefresh: true,
-          onUpdate(self) {
-            // scroll speed smears the prints, so the whole thing feels liquid
-            const v = gsap.utils.clamp(-14, 14, self.getVelocity() / -180);
-            skewSetters.forEach((set) => set(v));
-          },
+          onUpdate: smear,
         },
       });
-
-      const skewSetters = cards.map((c) => gsap.quickTo(c, "skewY", { duration: 0.5, ease: "power3.out" }));
-
-      // the prints land fast, one after another, over the first half
-      const per = 0.42;
-      const stagger = 0.13;
+      const per = 0.5;
+      const stagger = 0.1;
       cards.forEach((card, n) => {
         const slot = ORDER.indexOf(n);
-        const [lx, ly, lr, ls] = LAYOUT[slot < 0 ? n : slot];
+        const k = slot < 0 ? n : slot;
+        const [lx, ly, lr, ls] = LAYOUT[k];
         const dir = lx < 0 ? -1 : 1;
-        tl.fromTo(
+        entry.fromTo(
           card,
           {
-            x: () => lx * vw() * xk * 1.7,
-            y: () => vh() * 1.1,
-            rotation: dir * 38,
+            x: () => lx * vw() * xk * 1.6,
+            y: () => vh() * 0.9,
+            rotation: dir * 34,
             scale: 0.7 * sk,
-            scaleY: 1.5,
-            zIndex: slot + 1,
+            scaleY: 1.4,
+            zIndex: k + 1,
           },
           {
             x: () => lx * vw() * xk,
@@ -176,19 +194,28 @@
             ease: "expo.out",
             duration: per,
           },
-          0.05 + (slot < 0 ? n : slot) * stagger
+          k * stagger
         );
       });
 
-      // the collage holds for a beat, then lifts away
-      const exitAt = 1.6;
-      tl.to(
-        cards,
-        { yPercent: "-=60", scale: "-=0.15", autoAlpha: 0, ease: "power3.in", duration: 0.35, stagger: 0.03 },
-        exitAt
-      );
+      // 2. pinned: a short hold, the prints lift away, the showreel opens up from the same spot
+      const tl = gsap.timeline({
+        defaults: { ease: "none" },
+        scrollTrigger: {
+          trigger: stage,
+          start: "top top",
+          end: () => "+=" + Math.round(vh() * (mobile ? 1.6 : 1.9)),
+          pin: true,
+          scrub: 0.5,
+          anticipatePin: 1,
+          invalidateOnRefresh: true,
+          onUpdate: smear,
+        },
+      });
+      const exitAt = 0.5;
+      tl.to({}, { duration: exitAt });
+      tl.to(cards, { yPercent: "-=80", autoAlpha: 0, ease: "power3.in", duration: 0.4, stagger: 0.03 }, exitAt);
 
-      // the showreel rises out of the same spot, tilted and cropped, and opens up to full frame
       if (reel) {
         const cardW = () => (mobile ? 12 : 17) * 16;
         const cardH = () => (mobile ? 15 : 22) * 16;
@@ -197,13 +224,13 @@
           const frac = Math.min(1, cardW() / Math.max(1, reel.offsetWidth * startScale()));
           return Math.max(0, ((1 - frac) / 2) * 100).toFixed(2);
         };
-        tl.fromTo(reel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.15 }, exitAt + 0.1);
+        tl.fromTo(reel, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.12 }, exitAt + 0.15);
         tl.fromTo(
           reel,
           {
             scale: startScale,
             rotation: -6,
-            y: () => vh() * 0.25,
+            y: () => vh() * 0.2,
             clipPath: () => `inset(0% ${crop()}% 0% ${crop()}% round 2px)`,
           },
           {
@@ -214,12 +241,10 @@
             ease: "expo.inOut",
             duration: 0.9,
           },
-          exitAt + 0.1
+          exitAt + 0.15
         );
       }
-
-      // a short hold on the finished frame before the page scrolls on
-      tl.to({}, { duration: 0.4 });
+      tl.to({}, { duration: 0.35 });
 
       return () => {
         gsap.set(cards, { clearProps: "all" });

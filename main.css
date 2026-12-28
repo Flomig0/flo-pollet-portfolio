@@ -503,3 +503,7 @@ video[data-media-video] {
 
 [data-v2-reel]{pointer-events:auto}
 [data-v2-card]{will-change:transform}
+
+/* Home V2: taller carousel stage */
+[data-glass-intro]{height:min(64vh,46rem)!important}
+[data-v2-bio] [data-v2-line]{will-change:transform}

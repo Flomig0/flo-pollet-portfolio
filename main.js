@@ -1226,7 +1226,7 @@ async function initLiquidGlassCarousel() {
     try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
     const introMode = wrapper.hasAttribute("data-glass-intro") && !introSeen;
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = 2.2;
+    const INTRO_SECONDS = 2.6;
     let introStarted = !introMode;
     let introDone = !introMode;
     let introBeat = 0;
@@ -1256,8 +1256,8 @@ async function initLiquidGlassCarousel() {
         ease: "none",
         onStart: () => introEvent(1),
         onUpdate: () => {
-          if (introState.p >= 0.26) introEvent(2);
-          if (introState.p >= 0.62) introEvent(3);
+          if (introState.p >= 0.16) introEvent(2);
+          if (introState.p >= 0.5) introEvent(3);
         },
         onComplete: () => {
           introState.p = 1;
@@ -1269,8 +1269,8 @@ async function initLiquidGlassCarousel() {
 
     // seconds to wait before the caption shows, so it lands with the third beat
     function introHold() {
-      if (!introMode || introState.p >= 0.62) return 0;
-      return introStarted ? (0.62 - introState.p) * INTRO_SECONDS : 1.6;
+      if (!introMode || introState.p >= 0.5) return 0;
+      return introStarted ? (0.5 - introState.p) * INTRO_SECONDS : 1.4;
     }
 
     // beat 1: the lens starts strongly bent and settles flat
@@ -1362,7 +1362,8 @@ async function initLiquidGlassCarousel() {
         if (x > half + totalWidth) x -= totalWidth * repeats;
 
         const centerX = x;
-        if (centerX < -half - buffer || centerX > half + buffer) {
+        const cullK = introState.p < 1 ? 2.2 : 1; // during the intro, cards beyond the edges join the fan
+        if (centerX < (-half - buffer) * cullK || centerX > (half + buffer) * cullK) {
           p.mesh.visible = false;
           return;
         }
@@ -1374,25 +1375,28 @@ async function initLiquidGlassCarousel() {
         let w = src.aspect * panelH * shrink;
         let px = centerX;
         let pz = 0;
+        let rz = 0;
 
         if (introState.p < 1) {
           const hero = Math.abs(centerX) < slotWidth(i) / 2;
           if (hero) {
             // beat 1: the first image arrives on its own
-            const s = 0.45 + 0.55 * easeOutExpo(clamp01(introState.p / 0.3));
+            const s = 0.45 + 0.55 * easeOutExpo(clamp01(introState.p / 0.2));
             w *= s;
             h *= s;
           } else {
-            // beat 2: the others slide out from behind it, nearest first
-            const far = Math.min(1, Math.abs(centerX) / W);
-            const local = clamp01((introState.p - 0.24 - far * 0.1) / 0.5);
+            // beat 2: the cards fan out from behind it one after another, like a hand of cards
+            const steps = Math.abs(centerX) / Math.max(1, slotWidth(i));
+            const rank = Math.min(steps, 9);
+            const local = clamp01((introState.p - 0.1 - rank * 0.045) / 0.34);
             if (local <= 0) {
               p.mesh.visible = false;
               return;
             }
             const e2 = easeOutExpo(local);
-            px = centerX * e2;
-            const s = 0.6 + 0.4 * e2;
+            px = centerX * e2 * (0.5 + 0.5 * e2); // bunched at first, then the hand opens
+            rz = (1 - e2) * (centerX > 0 ? -1 : 1) * 0.42;
+            const s = 0.55 + 0.45 * e2;
             w *= s;
             h *= s;
             pz = -Math.min(40, Math.abs(centerX) / 20);
@@ -1408,6 +1412,7 @@ async function initLiquidGlassCarousel() {
 
         p.mesh.visible = true;
         p.mesh.position.set(px, 0, pz);
+        p.mesh.rotation.z = rz;
         p.mesh.scale.set(w, h, 1);
 
         const sx = px + W / 2;
