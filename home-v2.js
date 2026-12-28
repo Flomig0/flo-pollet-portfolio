@@ -175,7 +175,7 @@
   const REEL_FRAG = `
     uniform sampler2D uTexA, uTexB;
     uniform vec2 uSize;
-    uniform float uImgA, uImgB, uMix, uOpacity, uDisp, uRadius;
+    uniform float uImgA, uImgB, uMix, uOpacity, uDisp, uRadius, uVid;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
@@ -193,6 +193,8 @@
       vec3 a = texture2D(uTexA, cover(vUv, uImgA) + nudge).rgb;
       vec3 b = texture2D(uTexB, cover(vUv, uImgB) + nudge).rgb;
       vec3 col = mix(a, b, uMix);
+      // video frames reach the shader still sRGB-encoded; bring them to linear like the pictures, or the output stage washes them out
+      col = mix(col, pow(col, vec3(2.2)), uVid);
       vec2 hsz = uSize * 0.5;
       vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
       float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
@@ -292,6 +294,7 @@
           uTime: { value: 0 },
           uDisp: { value: 0 },
           uRadius: { value: cornerPx() },
+          uVid: { value: 0 },
         },
       });
       const rmesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 40, 40), rmat);
@@ -337,7 +340,9 @@
             u.uTexB.value = vtex;
             u.uImgA.value = ratio;
             u.uImgB.value = ratio;
+            u.uVid.value = 1;
           } else {
+            u.uVid.value = 0;
             if (texA) {
               u.uTexA.value = texA;
               u.uImgA.value = texA.image.width / texA.image.height;
