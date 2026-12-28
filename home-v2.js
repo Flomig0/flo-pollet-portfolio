@@ -279,19 +279,25 @@
   const DESK = {
     W: 2042, // frame width
     textBottom: 490, // where the bio text ends in the frame
+    // the prints follow a curve: down the right side, then sweeping left along the bottom (cubic bezier, frame px)
+    path: [[1607, 423], [1780, 860], [1250, 1190], [290, 1130]],
+    ts: [0, 0.2, 0.38, 0.54, 0.7, 0.85],
+    // width, height, rotation of each print (the reel is the end of the curve)
     items: [
-      [1607, 423, 450, 563, 7], //   1 portrait 4:5, top right
-      [1520, 665, 390, 390, -6], //  2 square
-      [1295, 810, 420, 315, 6.5], // 3 landscape 4:3
-      [805, 900, 332, 415, -3], //   4 portrait 4:5
-      [1110, 950, 426, 284, -13], // 5 landscape 3:2
-      [555, 1015, 330, 412, 7], //   6 portrait 4:5
+      [450, 563, 7], //  1 portrait 4:5
+      [390, 390, -6], // 2 square
+      [420, 315, 6.5], // 3 landscape 4:3
+      [332, 415, -3], // 4 portrait 4:5
+      [426, 284, -13], // 5 landscape 3:2
+      [330, 412, 7], //  6 portrait 4:5
     ],
-    reel: [290, 1125, 535, 334, 1.5], // landscape 16:10, bottom left
+    reel: [535, 334, 0], // landscape 16:10, no rotation
   };
   const MOB = {
     W: 400,
     textBottom: 270,
+    shift: 70, // start lower so the text stays readable
+    size: 0.8, // smaller prints on small screens
     items: [
       [135, 300, 228, 228, 4.5],
       [230, 415, 190, 190, -6],
@@ -300,8 +306,34 @@
       [240, 630, 215, 143, -10],
       [245, 850, 195, 244, 9],
     ],
-    reel: [130, 970, 240, 150, 1],
+    reel: [130, 970, 240, 150, 0],
   };
+  // how each print rolls up when it arrives: [bend, tilt forward, tilt sideways, extra rotation in deg]; varied per print
+  const BENDS = [
+    [0.8, 0.25, 0.4, 9],
+    [-0.65, -0.2, -0.35, -8],
+    [0.7, 0.3, -0.4, 7],
+    [-0.8, 0.2, 0.45, -9],
+    [0.6, -0.25, 0.35, 8],
+    [-0.7, 0.3, -0.4, -7],
+  ];
+  const bezier = (p, t) => {
+    const u = 1 - t;
+    return [0, 1].map((i) => u * u * u * p[0][i] + 3 * u * u * t * p[1][i] + 3 * u * t * t * p[2][i] + t * t * t * p[3][i]);
+  };
+  // resolve a layout into [cx, cy, w, h, rot] per print plus the reel
+  function resolve(P) {
+    if (P.path) {
+      return {
+        items: P.items.map((it, n) => [...bezier(P.path, P.ts[n]), it[0], it[1], it[2]]),
+        reel: [...P.path[3], ...P.reel],
+      };
+    }
+    const k = P.size || 1;
+    const sh = P.shift || 0;
+    const fix = (a) => [a[0], a[1] + sh, a[2] * k, a[3] * k, a[4]];
+    return { items: P.items.map(fix), reel: fix(P.reel) };
+  }
 
   async function initBioScene() {
     const section = document.querySelector("[data-v2-bio]");
@@ -362,7 +394,8 @@
     const mm = gsap.matchMedia();
     mm.add({ desktop: "(min-width: 768px)", mobile: "(max-width: 767px)" }, (ctx) => {
       const mobile = ctx.conditions.mobile;
-      const P = mobile ? MOB : DESK;
+      const P0 = mobile ? MOB : DESK;
+      const P = Object.assign({ W: P0.W, textBottom: P0.textBottom }, resolve(P0));
       let built = [];
       let lastW = 0;
       let lastH = 0;
@@ -384,7 +417,7 @@
         const vh = window.innerHeight;
         lastW = vw;
         lastH = vh;
-        const f = vw / P.W; // frame px -> screen px
+        const f = mobile ? Math.min(vw / P.W, 1.25) : vw / P.W; // frame px -> screen px
 
         // 1. the stage reaches up behind the bio text so the prints overlap it, as in the design
         const all = P.items.concat([P.reel]);
@@ -404,7 +437,7 @@
         // 2. when each print lands (in scroll px from the stage top): one after another, never together
         const win = 0.4 * vh;
         const gap = 0.1 * vh;
-        const order = P.items.map((_, i) => i).sort((a, b) => P.items[a][1] - P.items[b][1]);
+        const order = P.items.map((_, i) => i); // they land in the order of the images in Webflow
         const plan = new Array(P.items.length);
         let prevS = -Infinity;
         order.forEach((idx, rank) => {
@@ -452,18 +485,19 @@
               invalidateOnRefresh: true,
             },
           });
-          // no travel: the print appears in place, tilted and rolled up (right to left), and flattens onto the page
+          // no travel: the print appears in place, rolled up, and flattens onto the page
+          const [bd, brx, bry, brot] = BENDS[n % BENDS.length];
           tl.fromTo(card, { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.1, ease: "none" }, 0);
           tl.fromTo(
             card,
-            { x: rx + vw * 0.012, y: ry, rotation: rot + 9, scale: 0.98 },
+            { x: rx + (brot > 0 ? 1 : -1) * vw * 0.008, y: ry, rotation: rot + brot * 0.8, scale: 0.98 },
             { x: rx, y: ry, rotation: rot, scale: 1, ease: "power2.out", duration: 1 },
             0
           );
           tl.fromTo(
             states[n],
-            { bend: 1.25, rx: 0.3, ry: 0.55 },
-            { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power1.out", duration: 1 },
+            { bend: bd, rx: brx, ry: bry },
+            { bend: sgn * 0.05, rx: sgn * 0.04, ry: -sgn * 0.06, ease: "power1.out", duration: 1 },
             0
           );
           built.push(tl);
@@ -482,7 +516,9 @@
           reel.style.top = Yn + "px";
           gsap.set(reel, { xPercent: -50, yPercent: -50, autoAlpha: 0, force3D: true, zIndex: 20 });
           const reelRoot = reel.querySelector("[data-showreel]");
+          const reelBtn = reelRoot && reelRoot.querySelector("[data-showreel-toggle]");
           let showing = false;
+          if (reelBtn) gsap.set(reelBtn, { autoAlpha: 0 });
           if (reelRoot) reelRoot.dataset.gate = "closed";
           const total = X1 - rS;
           const a = (rE - rS) / total;
@@ -500,6 +536,7 @@
                 const open = self.progress >= b + (1 - b) * (showing ? 0.7 : 0.9);
                 if (open !== showing) {
                   showing = open;
+                  if (reelBtn) gsap.to(reelBtn, { autoAlpha: open ? 1 : 0, duration: 0.5, ease: "power2.out", overwrite: true });
                   if (reelRoot) {
                     reelRoot.dataset.gate = open ? "open" : "closed";
                     reelRoot.dispatchEvent(new Event("showreelgate"));
@@ -511,19 +548,23 @@
           tl.fromTo(reel, { autoAlpha: 0 }, { autoAlpha: 1, duration: a * 0.1, ease: "none" }, 0);
           tl.fromTo(
             reel,
-            { x: rx + vw * 0.012, y: ry, rotation: rot + 9, scale: ss * 0.98, scaleY: 1, clipPath: cardClip },
-            { x: rx, y: ry, rotation: rot, scale: ss, scaleY: 1, clipPath: cardClip, ease: "power2.out", duration: a },
+            { x: rx, y: ry, rotation: 0, scale: ss * 0.98, scaleY: 1, clipPath: cardClip },
+            { x: rx, y: ry, rotation: 0, scale: ss, scaleY: 1, clipPath: cardClip, ease: "power2.out", duration: a },
             0
           );
           tl.fromTo(
             reel,
-            { x: rx, y: ry, rotation: rot, scale: ss, scaleY: 1, clipPath: cardClip },
+            { x: rx, y: ry, rotation: 0, scale: ss, scaleY: 1, clipPath: cardClip },
             { x: 0, y: 0, rotation: 0, scale: 1, scaleY: 1, clipPath: fullClip, ease: "power2.inOut", duration: 1 - b },
             b
           );
           built.push(tl);
         }
         ScrollTrigger.refresh();
+        // start every print exactly where the scroll is, so nothing slides into place after a re-layout
+        built.forEach((t) => {
+          if (typeof t.progress === "function" && t.scrollTrigger) t.progress(t.scrollTrigger.progress);
+        });
       }
 
       build();
@@ -540,10 +581,22 @@
       window.addEventListener("resize", onResize);
       // fonts and images change the height of the text above, so lay the collage out again once they settle
       window.addEventListener("load", build, { once: true });
+      let lastTextH = textEl ? textEl.offsetHeight : 0;
+      const textRO = textEl
+        ? new ResizeObserver(() => {
+            if (Math.abs(textEl.offsetHeight - lastTextH) > 2) {
+              lastTextH = textEl.offsetHeight;
+              clearTimeout(rt);
+              rt = setTimeout(build, 200);
+            }
+          })
+        : null;
+      if (textRO) textRO.observe(textEl);
 
       return () => {
         window.removeEventListener("resize", onResize);
         window.removeEventListener("load", build);
+        if (textRO) textRO.disconnect();
         teardown();
         gsap.set(cards, { clearProps: "all" });
         if (reel) gsap.set(reel, { clearProps: "all" });
