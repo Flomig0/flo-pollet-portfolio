@@ -94,6 +94,30 @@
     gsap.set(small, { clipPath: "inset(100% 0 0 0)" });
     gsap.set(big, { clipPath: "inset(100% 0 0 0)" });
 
+    // no scrolling while the landing animation plays (the scrollbar stays, input is blocked)
+    const htmlEl = document.documentElement;
+    const stopInput = (e) => e.preventDefault();
+    const stopKeys = (e) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) e.preventDefault();
+    };
+    const keepTop = () => { if (window.scrollY > 0) window.scrollTo(0, 0); };
+    let locked = true;
+    htmlEl.setAttribute("data-lenis-prevent", "");
+    window.addEventListener("wheel", stopInput, { passive: false });
+    window.addEventListener("touchmove", stopInput, { passive: false });
+    window.addEventListener("keydown", stopKeys);
+    gsap.ticker.add(keepTop);
+    const unlock = () => {
+      if (!locked) return;
+      locked = false;
+      htmlEl.removeAttribute("data-lenis-prevent");
+      window.removeEventListener("wheel", stopInput);
+      window.removeEventListener("touchmove", stopInput);
+      window.removeEventListener("keydown", stopKeys);
+      gsap.ticker.remove(keepTop);
+    };
+    setTimeout(unlock, 15000); // never leave the page locked
+
     const colors = ["#CDCDCD", "#F3F3F3"];
     const original = getComputedStyle(title).color;
     const split = SplitText.create(title, {
@@ -138,6 +162,7 @@
       } else if (b === 3) {
         gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.6, ease: "power3.out", delay: 0.3 });
       } else if (b === 4) {
+        unlock(); // the landing animation is done
         return; // bounce parked for now
 
         // the carousel stops: the title it has been pushing carries on a touch and settles back
