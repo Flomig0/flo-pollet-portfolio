@@ -383,10 +383,10 @@
         lastH = vh;
         stage.style.height = vh + "px";
 
-        // --- same-size portrait prints, centred; each newer one sits 4px lower than the one before, so a thin edge of the older one shows above it
+        // --- same-size portrait prints, centred; each newer one sits 8px lower than the one before, so a thin edge of the older one shows above it
         const w = mobile ? Math.min(vw * 0.72, 300) : Math.min(vw * 0.26, 390);
         const h = w * 1.25;
-        const GAP = 4;
+        const GAP = 8;
         cards.forEach((card) => {
           card.style.width = Math.round(w) + "px";
           card.style.height = Math.round(h) + "px";
@@ -402,7 +402,8 @@
         const win = Array.from({ length: n }, (_, k) => (k === 0 ? [-1, 0] : [0.1 + (k - 1) * 0.125, 0.3 + (k - 1) * 0.125]));
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
         // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
-        const RISE_A = Math.max(0.3 * vh, top0s + (n - 1) * GAP + h / 2 - vh / 2);
+        const stackH = (n - 1) * GAP + h;
+        const RISE_A = Math.max(0.3 * vh, top0s - (vh / 2 - stackH / 2)); // phase A ends when the whole pile is centred on the screen
         const DA = RISE_A / (PAR * vh);
         const DB = mobile ? 0.75 : 0.9;
         const D = vh * (DA + DB);
@@ -461,7 +462,7 @@
         apply = (p) => {
           const pa = clamp01(p / fA);
           const pb = clamp01((p - fA) / (1 - fA));
-          const top0 = top0s - PAR * D * p;
+          const top0 = top0s - PAR * vh * DA * pa; // the pile stops once it is centred; the reel then opens over it
           const slotY = (k) => top0 + k * GAP + h / 2 - vh / 2;
           const arrive = (k) => outCubic(clamp01((pa - win[k][0]) / (win[k][1] - win[k][0])));
           cards.forEach((card, k) => {
@@ -474,8 +475,8 @@
           });
           if (reel) {
             const k = cards.length;
-            const y = Math.max(0, lerp(yFromC, slotY(k), arrive(k))); // rides up with the pile until it reaches the centre, then stays there
-            const x2 = inOut(clamp01((pb - 0.2) / 0.8));
+            const x2 = inOut(clamp01((pb - 0.1) / 0.9));
+            const y = lerp(yFromC, slotY(k), arrive(k)) * (1 - x2); // part of the pile (same spacing) until the pile is centred, then it eases to the exact centre as it opens
             const sc = lerp(ss, 1, x2);
             const cx = lerp(cropX, 0, x2).toFixed(2);
             const cy = lerp(cropY, 0, x2).toFixed(2);
