@@ -451,7 +451,7 @@
   // centred, and stack like a pile of cards (each newer one lower, so the tops of the older ones peek out above it).
   // The whole pile drifts up faster than the bio text, so it covers more of the text as it grows.
   // The last print is the showreel; it arrives like the others, then opens up to the full frame.
-  const N_PRINTS = 3; // 3 prints + the reel = a pile of 4
+  const N_PRINTS = 1; // 1 print + the reel = a pile of 2
   const PAR = 1.08; // the stack travels slightly faster than the text, so it never looks static against it
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -558,7 +558,7 @@
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
         const top0s = X * vh + textH - fs * 0.7;
         const n = cards.length + (reel ? 1 : 0);
-        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.25] : [0.08 + (k - 1) * 0.27, 0.43 + (k - 1) * 0.27]));
+        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.3] : [0.42 + (k - 1) * 0.3, 0.92 + (k - 1) * 0.3]));
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
         // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
         const stackH = (n - 1) * GAP + h;
