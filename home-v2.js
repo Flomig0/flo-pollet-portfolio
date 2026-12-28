@@ -130,8 +130,8 @@
       vec3 col = texture2D(uTex, cover(vUv) + n.xy * uDisp * 0.035).rgb;
       if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
       // rounded corners, same radius as the rest of the site (in screen px of the flat sheet)
-      vec2 half = uSize * 0.5;
-      vec2 q = abs((vUv - 0.5) * uSize) - (half - uRadius);
+      vec2 hsz = uSize * 0.5;
+      vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
       float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
       float mask = 1.0 - smoothstep(-0.75, 0.75, d);
       gl_FragColor = vec4(col, uOpacity * mask);
