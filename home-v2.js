@@ -282,7 +282,7 @@
     [-0.22, 0.19, -4, 1.0, 13, 16], // 6. portrait
     [-0.04, -0.06, 8, 1.0, 11, 14], // 7. small portrait filling the middle
   ];
-  const REEL_SLOT = [-0.34, 0.24, -1, 1.0]; // the showreel is the last print, bottom left
+  const REEL_SLOT = [-0.26, 0.2, -1, 1.0]; // the showreel is the last print, bottom left
   // "?collage=trail": prints land where the cursor is instead of on the path
   const TRAIL = /[?&]collage=trail/.test(location.search);
   const pointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, moved: false };
@@ -470,8 +470,8 @@
       });
 
       // the showreel is one of the prints: same entrance, last to land, near the middle of the pile
-      const cardW = () => (mobile ? 17 : 30) * 16;
-      const cardH = () => (mobile ? 11 : 19.4) * 16;
+      const cardW = () => (mobile ? 17 : 26) * 16;
+      const cardH = () => (mobile ? 11 : 16.8) * 16;
       const startScale = () => (reel ? Math.min(1, cardH() / Math.max(1, reel.offsetHeight)) : 1);
       const crop = () => {
         const frac = Math.min(1, cardW() / Math.max(1, reel.offsetWidth * startScale()));
