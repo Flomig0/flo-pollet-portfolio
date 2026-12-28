@@ -1257,7 +1257,7 @@ async function initLiquidGlassCarousel() {
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = growMode ? 3.3 : 2.6;
+    const INTRO_SECONDS = growMode ? 3.5 : 2.6;
     let introStarted = !introMode;
     let introDone = !introMode;
     let introBeat = 0;
@@ -1289,9 +1289,9 @@ async function initLiquidGlassCarousel() {
         onStart: () => introEvent(1),
         onUpdate: () => {
           if (growMode) {
-            if (introState.p >= 0.24) introEvent(2);
-            if (introState.p >= 0.42) introEvent(3);
-            if (introState.p >= 0.86) introEvent(4);
+            if (introState.p >= 0.357) introEvent(2); // beat 2 after a pause
+            if (introState.p >= 0.657) introEvent(3); // beat 3 after another pause
+            if (introState.p >= 0.95) introEvent(4);
           } else {
             if (introState.p >= 0.16) introEvent(2);
             if (introState.p >= 0.5) introEvent(3);
@@ -1313,11 +1313,12 @@ async function initLiquidGlassCarousel() {
     }
 
     // beat 1: the lens starts strongly bent and settles flat
+    const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
     const easeInOutQuart = (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2);
     const STRIP = 0.37; // the strip is this share of the final carousel height
     function growState() {
-      const g = clamp01((introState.p - 0.42) / 0.46);
-      return { gRaw: g, gE: easeInOutQuart(g) };
+      const g = clamp01((introState.p - 0.657) / 0.293);
+      return { gRaw: g, gE: easeOutQuart(g) };
     }
     function applyGrowVars() {
       const root = document.documentElement;
@@ -1335,7 +1336,8 @@ async function initLiquidGlassCarousel() {
         // no distortion on the small strip: the lens opens up only as the cards become big
         const { gE } = growState();
         const curH = H * (STRIP + (1 - STRIP) * gE);
-        const e = Math.max(0.001, gE * gE * (3 - 2 * gE) * gE);
+        const gr = growState().gRaw;
+        const e = Math.max(0.001, (() => { const t = clamp01((gr - 0.5) / 0.5); return t * t * (3 - 2 * t); })());
         lensUniforms.uCenter.value.set(0.5, curH / 2 / H);
         lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H) * e;
         lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H) * e;
@@ -1417,7 +1419,33 @@ async function initLiquidGlassCarousel() {
       const buffer = panelH;
       const visibleSrc = new Set();
       const gl = growMode && introState.p < 1 ? growState() : null;
-      const sG = gl ? STRIP + (1 - STRIP) * gl.gE : 1;
+      const sG = 1;
+      // landing: every card is laid out one after the other with the real gap between neighbours,
+      // so the gap stays constant while the cards grow (card 0 stays at the centre)
+      const glMap = new Map();
+      if (gl) {
+        const avgSlot = totalWidth / total;
+        const growOf = (g) => {
+          const rank = Math.min(Math.abs(g), 8);
+          const gi = easeOutQuart(clamp01((gl.gRaw - rank * 0.025) / 0.8));
+          return STRIP + (1 - STRIP) * gi;
+        };
+        const wOf = (g) => {
+          const idx = ((g % total) + total) % total;
+          return sources[idx].aspect * panelH * growOf(g);
+        };
+        const G = total * 2;
+        glMap.set(0, { pos: 0, s: growOf(0) });
+        for (let g = 1; g <= G; g++) {
+          const prev = glMap.get(g - 1);
+          glMap.set(g, { pos: prev.pos + wOf(g - 1) / 2 + panelGap + wOf(g) / 2, s: growOf(g) });
+        }
+        for (let g = -1; g >= -G; g--) {
+          const prev = glMap.get(g + 1);
+          glMap.set(g, { pos: prev.pos - wOf(g + 1) / 2 - panelGap - wOf(g) / 2, s: growOf(g) });
+        }
+        glMap.avgSlot = avgSlot;
+      }
 
       pool.forEach((p, poolIdx) => {
         const rep = Math.floor(poolIdx / total);
@@ -1430,10 +1458,21 @@ async function initLiquidGlassCarousel() {
         if (x > half + totalWidth) x -= totalWidth * repeats;
 
         const centerX = x;
-        const cullK = introState.p < 1 && !gl ? 2.2 : 1; // during the intro, cards beyond the edges join the fan
-        if (centerX * sG < (-half - buffer * sG) * cullK || centerX * sG > (half + buffer * sG) * cullK) {
-          p.mesh.visible = false;
-          return;
+        let glCard = null;
+        let glG = 0;
+        if (gl) {
+          glG = i + total * Math.round((x + scroll - slotCenter(i)) / totalWidth);
+          glCard = glMap.get(glG);
+          if (!glCard || Math.abs(glCard.pos) > half + panelH) {
+            p.mesh.visible = false;
+            return;
+          }
+        } else {
+          const cullK = introState.p < 1 ? 2.2 : 1; // during the intro, cards beyond the edges join the fan
+          if (centerX < (-half - buffer) * cullK || centerX > (half + buffer) * cullK) {
+            p.mesh.visible = false;
+            return;
+          }
         }
 
         visibleSrc.add(i);
@@ -1447,17 +1486,14 @@ async function initLiquidGlassCarousel() {
         let rz = 0;
 
         if (gl) {
-          // landing: a strip of small cards rises from the bottom edge, then every card grows up out of it
-          const rank = Math.min(Math.abs(centerX) / Math.max(1, slotWidth(i)), 8); // for the growth stagger
-          const dist = Math.min(1.5, Math.abs(centerX * STRIP) / (W / 2)); // distance from the centre on the strip, 1 = screen edge
-          const delay = 0.2 * Math.pow(dist, 1.2); // the further from the centre, the later
-          const local = clamp01((introState.p - 0.015 - delay) / 0.2);
-          const eR = easeOutExpo(local);
-          const gi = easeInOutQuart(clamp01((gl.gRaw - rank * 0.025) / 0.8));
-          const s = STRIP + (1 - STRIP) * gi;
-          h *= s;
-          w *= s;
-          px = centerX * sG;
+          // landing: a strip of small cards rises from the bottom edge (centre first), then every card grows up out of it
+          const dist = Math.min(1.5, Math.abs(glG) / Math.max(1, half / (glMap.avgSlot * STRIP)));
+          const delay = 0.1 * Math.pow(dist, 1.2); // the further from the centre, the later
+          const local = clamp01((introState.p - 0.01 - delay) / 0.16);
+          const eR = easeOutCubic(local);
+          h *= glCard.s;
+          w *= glCard.s;
+          px = glCard.pos;
           py = -H / 2 + h / 2 - (1 - eR) * (h + 14);
         } else if (introState.p < 1) {
           const hero = Math.abs(centerX) < slotWidth(i) / 2;
