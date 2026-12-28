@@ -1858,7 +1858,7 @@ async function initLiquidGlassCarousel() {
         const p = Math.max(0, Math.min(1, (vh - r.top) / (vh + r.height)));
         parSmooth += (p - parSmooth) * 0.12;
         const Z = 1.1;
-        parU.value.set(Z, (parSmooth - 0.5) * (1 - 1 / Z));
+        parU.value.set(Z, -(parSmooth - 0.5) * (1 - 1 / Z)); // picture travels up as the page scrolls, like .image-parallax
       }
       {
         const v = window.__glRipple && window.__lenis ? window.__lenis.velocity || 0 : 0;

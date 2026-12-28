@@ -237,6 +237,7 @@
     uniform sampler2D uTex;
     uniform vec2 uSize;
     uniform float uImg, uOpacity, uDisp, uRadius;
+    uniform vec2 uPar;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
@@ -251,7 +252,7 @@
       vec3 n = normalize(vNormalV);
       if (!gl_FrontFacing) n = -n;
       // liquid feel: the picture is nudged by the surface slope, the same for every colour channel
-      vec3 col = texture2D(uTex, cover(vUv) + n.xy * uDisp * 0.035).rgb;
+      vec3 col = texture2D(uTex, (cover(vUv) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + n.xy * uDisp * 0.035).rgb;
       if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
       // rounded corners, same radius as the rest of the site (in screen px of the flat sheet)
       vec2 hsz = uSize * 0.5;
@@ -298,6 +299,7 @@
     uniform sampler2D uTexA, uTexB;
     uniform vec2 uSize;
     uniform float uImgA, uImgB, uMix, uOpacity, uDisp, uRadius, uVid;
+    uniform vec2 uPar;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
@@ -312,8 +314,8 @@
       vec3 n = normalize(vNormalV);
       if (!gl_FrontFacing) n = -n;
       vec2 nudge = n.xy * uDisp * 0.035;
-      vec3 a = texture2D(uTexA, cover(vUv, uImgA) + nudge).rgb;
-      vec3 b = texture2D(uTexB, cover(vUv, uImgB) + nudge).rgb;
+      vec3 a = texture2D(uTexA, (cover(vUv, uImgA) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + nudge).rgb;
+      vec3 b = texture2D(uTexB, (cover(vUv, uImgB) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + nudge).rgb;
       vec3 col = mix(a, b, uMix);
       // video frames reach the shader still sRGB-encoded; bring them to linear like the pictures, or the output stage washes them out
       col = mix(col, pow(col, vec3(2.2)), uVid);
@@ -374,6 +376,7 @@
           uH: { value: 1 },
           uDisp: { value: 0 },
           uRadius: { value: cornerPx() },
+          uPar: { value: new THREE.Vector2(1, 0) },
         },
       });
       const mesh = new THREE.Mesh(geo, mat);
@@ -416,6 +419,7 @@
           uTime: { value: 0 },
           uDisp: { value: 0 },
           uRadius: { value: cornerPx() },
+          uPar: { value: new THREE.Vector2(1, 0) },
           uVid: { value: 0 },
         },
       });
@@ -536,6 +540,17 @@
         m.rotation.set(st.rx, st.ry, (-get(el, "rotation") * Math.PI) / 180);
         m.scale.set(sc, sc * scY, 1);
         const dir = i % 2 ? 1 : -1;
+        // image parallax inside the print, same settings as .image-parallax (9% of the picture's height across its pass through the viewport, smoothed); only on pages that opt in
+        if (window.__glRipple) {
+          const vh = window.innerHeight;
+          const ph = it.ch * sc * scY;
+          const p = Math.max(0, Math.min(1, (vh - (cy - ph / 2)) / (vh + ph)));
+          it.par = it.par === undefined ? p : it.par + (p - it.par) * 0.12;
+          const Z = 1.1;
+          u.uPar.value.set(Z, -(it.par - 0.5) * (1 - 1 / Z));
+        } else if (u.uPar.value.x !== 1) {
+          u.uPar.value.set(1, 0);
+        }
         u.uOpacity.value = op;
         // the print opens out at the bottom while it arrives, and a little more while you scroll fast
         it.v = (it.v || 0) + (vel - (it.v || 0)) * (0.1 - (i % 6) * 0.01);
