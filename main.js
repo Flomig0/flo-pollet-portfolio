@@ -1234,7 +1234,14 @@ async function initLiquidGlassCarousel() {
               transformed.x += uRip * 0.035 * sin(uv.y * 3.14159) * cos(uPh * 1.7);
               transformed.y -= abs(uRip) * 0.05 * bw;
               // scroll drag: the bottom edge bows inward (up) in the middle while scrolling down, outward when scrolling up (the canvas clips outward)
-              transformed.y -= uSB * 0.05 * sin(uv.x * 3.14159) * (0.6 + 0.4 * uv.y); // whole sheet lags in the middle as one piece
+              // both edges pull inward (never outward, so the canvas can't clip them): the sheet pinches a little
+              // in the middle, plus a wide slow wave that runs across all cards by world position
+              float sb = abs(uSB);
+              float wx = (modelMatrix * vec4(transformed, 1.0)).x;
+              float wv = 0.5 + 0.5 * sin(wx * 0.0045 - uRT * 2.6);
+              float pinch = sb * (0.022 * sin(uv.x * 3.14159) + 0.03 * wv);
+              transformed.y -= pinch * uv.y * uv.y;
+              transformed.y += pinch * (1.0 - uv.y) * (1.0 - uv.y);
             `);
           sh.fragmentShader = sh.fragmentShader
             .replace("#include <common>", "#include <common>\nuniform float uCornerPx;\nvarying vec2 vQ;\nvarying vec2 vSz;")
