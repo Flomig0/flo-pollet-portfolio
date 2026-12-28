@@ -1245,7 +1245,7 @@ async function initLiquidGlassCarousel() {
 
     // ---- optional intro, opt in with data-glass-intro on the wrapper (three beats) ----
     let introSeen = false;
-    try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
+    try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1" && !document.querySelector("[data-v2-title]"); } catch (e) {} // Home V2 plays its intro on every visit
     const introMode = wrapper.hasAttribute("data-glass-intro") && !introSeen;
     // Home V2 hero: the section is as tall as the viewport allows (--v2-car-final), the canvas keeps that
     // size and hangs from the bottom, and the section itself grows during the intro (--v2-car-h)

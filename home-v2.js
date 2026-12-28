@@ -20,7 +20,7 @@
   };
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let introSeen = false;
-  try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
+  // Home V2 plays its landing animation on every visit, so there is no "seen" flag
 
   // a stable pseudo random number per card, so the pile looks the same every time
   const rnd = (i, k) => {
