@@ -283,8 +283,8 @@
       vec3 p = vec3(q * uSize, 0.0);
       float v = q.y + 0.5; // 0 = bottom edge, 1 = top edge
       float wb = pow(clamp(1.0 - v, 0.0, 1.0), 2.0);
-      p.x *= 1.0 + wb * uBend * 0.55;
-      p.z += wb * uBend * uSize.x * 0.95;
+      p.x *= 1.0 - wb * uBend * 0.3;            // folds away from you: the bottom edge narrows and falls back
+      p.z -= wb * uBend * uSize.x * 0.95;
       p.y -= wb * uBend * uSize.y * 0.12;
       // ripple: one wide, mostly horizontal wave front that sweeps down the sheet while it opens:
       // at the start the disturbance sits at the top edge, at the end it has reached the bottom edge.
