@@ -427,7 +427,7 @@
       });
       const rmesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 40, 40), rmat);
       rmesh.renderOrder = 100;
-      window.__reelDbg = { rmesh, rmat, scene };
+      rmesh.frustumCulled = false; // the plane is 1x1 until the shader sizes it, so three.js would cull it as soon as its centre leaves the screen
       rmesh.visible = false;
       scene.add(rmesh);
       const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, mix: 0, op: 0 };
