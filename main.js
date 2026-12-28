@@ -1257,7 +1257,8 @@ async function initLiquidGlassCarousel() {
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = growMode ? 3.5 : 2.6;
+    const INTRO_SECONDS = growMode ? 3.6 : 2.6;
+    let settleFrames = 0;
     let introStarted = !introMode;
     let introDone = !introMode;
     let introBeat = 0;
@@ -1277,10 +1278,11 @@ async function initLiquidGlassCarousel() {
       const waited = now - introBorn;
       const heroReady = !!sources[0].tex;
       const allReady = sources.every((s) => s.tex);
+      if (growMode && allReady && ++settleFrames < 20) return; // let the first frames (texture uploads) pass before the intro clock starts
       // the landing needs every picture ready, otherwise cards pop in grey in random order
       if (!(allReady || (growMode ? waited > 9000 : (heroReady && waited > 2500) || waited > 6000))) return;
       introStarted = true;
-      const delay = parseFloat(wrapper.getAttribute("data-glass-intro-delay")) || 0.2;
+      const delay = parseFloat(wrapper.getAttribute("data-glass-intro-delay")) || (growMode ? 0.35 : 0.2);
       gsap.to(introState, {
         p: 1,
         duration: INTRO_SECONDS,
@@ -1291,7 +1293,7 @@ async function initLiquidGlassCarousel() {
           if (growMode) {
             if (introState.p >= 0.357) introEvent(2); // beat 2 after a pause
             if (introState.p >= 0.657) introEvent(3); // beat 3 after another pause
-            if (introState.p >= 0.95) introEvent(4);
+            if (introState.p >= 0.977) introEvent(4);
           } else {
             if (introState.p >= 0.16) introEvent(2);
             if (introState.p >= 0.5) introEvent(3);
@@ -1315,10 +1317,13 @@ async function initLiquidGlassCarousel() {
     // beat 1: the lens starts strongly bent and settles flat
     const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
     const easeInOutQuart = (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2);
+    const GROW_SPAN = 0.72; // share of the growth each card takes, the rest is the stagger between cards
+    const GROW_STAGGER = 0.047; // delay per card away from the centre
     const STRIP = 0.37; // the strip is this share of the final carousel height
     function growState() {
-      const g = clamp01((introState.p - 0.657) / 0.293);
-      return { gRaw: g, gE: easeOutQuart(g) };
+      const g = clamp01((introState.p - 0.657) / 0.32);
+      // gE follows the first card (it grows first), so the title is always pushed by the tallest card
+      return { gRaw: g, gE: easeOutQuart(clamp01(g / GROW_SPAN)) };
     }
     function applyGrowVars() {
       const root = document.documentElement;
@@ -1336,8 +1341,7 @@ async function initLiquidGlassCarousel() {
         // no distortion on the small strip: the lens opens up only as the cards become big
         const { gE } = growState();
         const curH = H * (STRIP + (1 - STRIP) * gE);
-        const gr = growState().gRaw;
-        const e = Math.max(0.001, (() => { const t = clamp01((gr - 0.5) / 0.5); return t * t * (3 - 2 * t); })());
+        const e = Math.max(0.001, Math.pow(gE, 1.5)); // the lens opens together with the cards
         lensUniforms.uCenter.value.set(0.5, curH / 2 / H);
         lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H) * e;
         lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H) * e;
@@ -1426,8 +1430,8 @@ async function initLiquidGlassCarousel() {
       if (gl) {
         const avgSlot = totalWidth / total;
         const growOf = (g) => {
-          const rank = Math.min(Math.abs(g), 8);
-          const gi = easeOutQuart(clamp01((gl.gRaw - rank * 0.025) / 0.8));
+          const rank = Math.min(Math.abs(g), 6);
+          const gi = easeOutQuart(clamp01((gl.gRaw - rank * GROW_STAGGER) / GROW_SPAN));
           return STRIP + (1 - STRIP) * gi;
         };
         const wOf = (g) => {
