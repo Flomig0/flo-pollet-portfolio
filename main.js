@@ -1207,7 +1207,9 @@ async function initLiquidGlassCarousel() {
       return px;
     })();
     const panelGeometry = new THREE.PlaneGeometry(1, 1, 6, 36); // segmented so a card can ripple while it grows
+    let parSmooth = 0.5;
     const rippleClock = { value: 0 };
+    const parU = { value: new THREE.Vector2(1, 0) }; // x: zoom, y: vertical image offset (parallax inside each card)
     const scrollBend = (window.__sb = { value: 0 }); // smoothed page-scroll velocity, bends the cards' trailing edge
     const pool = [];
     for (let r = 0; r < repeats; r++) {
@@ -1222,8 +1224,13 @@ async function initLiquidGlassCarousel() {
           sh.uniforms.uPh = phaseU;
           sh.uniforms.uRT = rippleClock;
           sh.uniforms.uSB = scrollBend;
+          sh.uniforms.uPar = parU;
           sh.vertexShader = sh.vertexShader
-            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;\nuniform float uRip;\nuniform float uPh;\nuniform float uRT;\nuniform float uSB;")
+            .replace("#include <common>", "#include <common>\nvarying vec2 vQ;\nvarying vec2 vSz;\nuniform float uRip;\nuniform float uPh;\nuniform float uRT;\nuniform float uSB;\nuniform vec2 uPar;")
+            .replace("#include <uv_vertex>", `#include <uv_vertex>
+              #ifdef USE_MAP
+                vMapUv = (vMapUv - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y);
+              #endif`)
             .replace("#include <begin_vertex>", `#include <begin_vertex>
               vQ = uv;
               vSz = vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz));
@@ -1844,6 +1851,15 @@ async function initLiquidGlassCarousel() {
 
       lensUniforms.uTime.value = performance.now() * 0.001;
       rippleClock.value = performance.now() * 0.001;
+      if (window.__glRipple) {
+        // same settings as .image-parallax elsewhere: the picture travels 9% of its height across the card's pass through the viewport, smoothed (~0.5s scrub)
+        const r = renderer.domElement.getBoundingClientRect();
+        const vh = window.innerHeight;
+        const p = Math.max(0, Math.min(1, (vh - r.top) / (vh + r.height)));
+        parSmooth += (p - parSmooth) * 0.12;
+        const Z = 1.1;
+        parU.value.set(Z, (parSmooth - 0.5) * (1 - 1 / Z));
+      }
       {
         const v = window.__glRipple && window.__lenis ? window.__lenis.velocity || 0 : 0;
         const tgt = Math.max(-1, Math.min(1, v / 11));
