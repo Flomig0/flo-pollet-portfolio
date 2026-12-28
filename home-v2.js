@@ -141,7 +141,68 @@
     }
   `;
 
-  async function createPaperGL(stage, cards, states) {
+  // The showreel sheet: same family as the prints, but sized live (card -> full frame), with a poster -> film crossfade
+  // and a soft ripple + bend while it opens.
+  const REEL_VERT = `
+    uniform vec2 uSize;
+    uniform float uBend, uRip, uTime;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec3 deform(vec2 q) {
+      vec3 p = vec3(q * uSize, 0.0);
+      float v = q.y + 0.5; // 0 = bottom edge, 1 = top edge
+      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 1.7);
+      p.x *= 1.0 + wb * uBend * 0.85;
+      p.z += wb * uBend * uSize.x * 0.55;
+      p.y -= wb * uBend * uSize.y * 0.07;
+      // ripple: a soft wave travelling up the sheet while it opens
+      p.z += uRip * uSize.y * 0.035 * sin(v * 11.0 - uTime * 7.0) * (0.35 + 0.65 * sin(3.14159 * v));
+      return p;
+    }
+
+    void main() {
+      vUv = uv;
+      float e = 0.01;
+      vec2 q = position.xy;
+      vec3 p0 = deform(q);
+      vec3 px = deform(q + vec2(e, 0.0));
+      vec3 py = deform(q + vec2(0.0, e));
+      vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+    }
+  `;
+  const REEL_FRAG = `
+    uniform sampler2D uTexA, uTexB;
+    uniform vec2 uSize;
+    uniform float uImgA, uImgB, uMix, uOpacity, uDisp, uRadius;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec2 cover(vec2 uv, float img) {
+      float ca = uSize.x / uSize.y;
+      if (img > ca) uv.x = (uv.x - 0.5) * (ca / img) + 0.5;
+      else uv.y = (uv.y - 0.5) * (img / ca) + 0.5;
+      return uv;
+    }
+
+    void main() {
+      vec3 n = normalize(vNormalV);
+      if (!gl_FrontFacing) n = -n;
+      vec2 nudge = n.xy * uDisp * 0.035;
+      vec3 a = texture2D(uTexA, cover(vUv, uImgA) + nudge).rgb;
+      vec3 b = texture2D(uTexB, cover(vUv, uImgB) + nudge).rgb;
+      vec3 col = mix(a, b, uMix);
+      vec2 hsz = uSize * 0.5;
+      vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+      float mask = 1.0 - smoothstep(-0.75, 0.75, d);
+      gl_FragColor = vec4(col, uOpacity * mask);
+      #include <colorspace_fragment>
+    }
+  `;
+
+  async function createPaperGL(stage, cards, states, reelVideo) {
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
     const canvas = document.createElement("canvas");
     canvas.setAttribute("data-v2-gl", "");
@@ -207,6 +268,85 @@
       return { el, mesh, mat, geo, cw: 272, ch: 352 };
     });
 
+    // --- the showreel sheet
+    let reelApi = null;
+    if (reelVideo) {
+      const posterA = reelVideo.dataset.posterMobile || reelVideo.dataset.posterDesktop;
+      const posterB = reelVideo.dataset.posterDesktop || posterA;
+      const rmat = new THREE.ShaderMaterial({
+        vertexShader: REEL_VERT,
+        fragmentShader: REEL_FRAG,
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthTest: false,
+        uniforms: {
+          uTexA: { value: null },
+          uTexB: { value: null },
+          uSize: { value: new THREE.Vector2(1, 1) },
+          uImgA: { value: 1 },
+          uImgB: { value: 1 },
+          uMix: { value: 0 },
+          uOpacity: { value: 0 },
+          uBend: { value: 0 },
+          uRip: { value: 0 },
+          uTime: { value: 0 },
+          uDisp: { value: 0 },
+          uRadius: { value: cornerPx() },
+        },
+      });
+      const rmesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 40, 40), rmat);
+      rmesh.renderOrder = 100;
+      rmesh.visible = false;
+      scene.add(rmesh);
+      const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, mix: 0, op: 0 };
+      let texB = null;
+      let vtex = null;
+      let loaded = 0;
+      const load = (url, slot, imgKey) =>
+        loader.load(url, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          rmat.uniforms[slot].value = tex;
+          rmat.uniforms[imgKey].value = tex.image.width / tex.image.height;
+          if (slot === "uTexB") texB = tex;
+          if (++loaded === 2) st.ready = true;
+        });
+      if (posterA) load(posterA, "uTexA", "uImgA");
+      if (posterB) load(posterB, "uTexB", "uImgB");
+      reelApi = {
+        state: st,
+        get ready() { return st.ready; },
+        set(o) { Object.assign(st, o); },
+        update(time) {
+          if (!st.ready) return;
+          rmesh.visible = st.op > 0.003;
+          if (!rmesh.visible) return;
+          const u = rmat.uniforms;
+          // once the film is playing, the sheet shows it instead of the still
+          const playing = !reelVideo.paused && reelVideo.readyState >= 2 && reelVideo.videoWidth > 0;
+          if (playing) {
+            if (!vtex) {
+              vtex = new THREE.VideoTexture(reelVideo);
+              vtex.colorSpace = THREE.SRGBColorSpace;
+            }
+            u.uTexB.value = vtex;
+            u.uImgB.value = reelVideo.videoWidth / reelVideo.videoHeight;
+          } else if (texB) {
+            u.uTexB.value = texB;
+            u.uImgB.value = texB.image.width / texB.image.height;
+          }
+          u.uSize.value.set(st.w, st.h);
+          u.uMix.value = st.mix;
+          u.uOpacity.value = st.op;
+          u.uBend.value = Math.max(0, st.bend);
+          u.uRip.value = st.rip;
+          u.uTime.value = time;
+          u.uDisp.value = Math.min(0.5, st.bend * 0.5 + st.rip * 0.35);
+          rmesh.position.set(0, -st.y, 60);
+        },
+      };
+    }
+
     function resize() {
       W = stage.clientWidth;
       H = stage.clientHeight;
@@ -264,6 +404,7 @@
         u.uH.value = H;
         u.uDisp.value = Math.min(0.4, u.uBend.value * 0.5);
       });
+      if (reelApi) reelApi.update(time);
       renderer.render(scene, camera);
     };
 
@@ -276,6 +417,7 @@
     gsap.ticker.add(tick);
 
     return {
+      reel: reelApi,
       setVelocity(v) { smearTarget = v; },
       destroy() {
         gsap.ticker.remove(tick);
@@ -292,7 +434,7 @@
   // centred, and stack like a pile of cards (each newer one lower, so the tops of the older ones peek out above it).
   // The whole pile drifts up faster than the bio text, so it covers more of the text as it grows.
   // The last print is the showreel; it arrives like the others, then opens up to the full frame.
-  const N_PRINTS = 6;
+  const N_PRINTS = 3; // 3 prints + the reel = a pile of 4
   const PAR = 1.08; // the stack travels slightly faster than the text, so it never looks static against it
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   const lerp = (a, b, t) => a + (b - a) * t;
@@ -336,7 +478,7 @@
     new Promise((resolve) => {
       const kick = async () => {
         try {
-          gl = await createPaperGL(stage, cards, states);
+          gl = await createPaperGL(stage, cards, states, reel ? reel.querySelector("video") : null);
         } catch (e) {
           console.warn("home-v2: WebGL paper unavailable, using flat cards", e);
           stage.classList.add("v2-flat");
@@ -399,7 +541,7 @@
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
         const top0s = X * vh + textH - fs * 0.7;
         const n = cards.length + (reel ? 1 : 0);
-        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.16] : [0.1 + (k - 1) * 0.125, 0.3 + (k - 1) * 0.125]));
+        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.25] : [0.08 + (k - 1) * 0.27, 0.43 + (k - 1) * 0.27]));
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
         // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
         const stackH = (n - 1) * GAP + h;
@@ -426,9 +568,15 @@
         let reelRoot = null;
         let reelBtn = null;
         let posterImg = null;
+        let reelVid = null;
+        let reelW = 1;
+        let reelH = 1;
         if (reel) {
           const W = Math.max(1, reel.offsetWidth);
           const H = Math.max(1, reel.offsetHeight);
+          reelW = W;
+          reelH = H;
+          reelVid = reel.querySelector("video");
           ss = Math.max(h / H, w / W);
           cropX = ((1 - Math.min(1, w / (W * ss))) / 2) * 100;
           cropY = ((1 - Math.min(1, h / (H * ss))) / 2) * 100;
@@ -486,8 +634,24 @@
               autoAlpha: pa > win[k][0] ? 1 : 0,
               clipPath: `inset(${cy}% ${cx}% ${cy}% ${cx}% round ${(cornerPx() / sc).toFixed(2)}px)`,
             });
-            // the portrait poster is what you see in the pile; it gives way to the film frame as the reel opens
-            if (posterImg) posterImg.style.opacity = String(1 - clamp01(x2 / 0.4));
+            // in WebGL the sheet is drawn by the paper layer (bend while low on the screen, bend + ripple while it opens);
+            // the DOM reel stays only for the play button and the video element it reads from
+            const glReel = gl && gl.reel && gl.reel.ready ? gl.reel : null;
+            if (glReel) {
+              const mixv = clamp01((x2 - 0.2) / 0.5);
+              glReel.set({
+                w: lerp(w, reelW, x2),
+                h: lerp(h, reelH, x2),
+                y: y,
+                bend: Math.max(bendAt(vh / 2 + y), 0.45 * Math.sin(Math.PI * x2)),
+                rip: Math.sin(Math.PI * x2),
+                mix: mixv * mixv * (3 - 2 * mixv),
+                op: pa > win[k][0] ? 1 : 0,
+              });
+            }
+            if (reelVid) reelVid.style.opacity = glReel ? "0" : "";
+            // the portrait poster overlay is only the fallback when WebGL is not available
+            if (posterImg) posterImg.style.opacity = glReel ? "0" : String(1 - clamp01(x2 / 0.4));
             // the video only plays once the reel has opened up into the showreel frame
             const open = x2 >= (showing ? 0.75 : 0.92);
             if (open !== showing) {
