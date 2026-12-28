@@ -1257,10 +1257,10 @@ async function initLiquidGlassCarousel() {
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
     const introState = { p: introMode ? 0 : 1 };
-    // landing timeline in seconds: beat 1 rise 0 to 0.97, pause 0.4, beat 2 (title) 1.37 to 2.37, pause 0.5, beat 3 (growth) 2.87 to 4.57
-    const T_BEAT2 = 1.37;
-    const T_BEAT3 = 2.87;
-    const T_GROW = 1.7;
+    // landing timeline in seconds: beat 1 rise 0 to 0.9, pause 0.4, beat 2 (title) 1.3 to 2.3, pause 0.4, beat 3 (growth) 2.7 to 4.2
+    const T_BEAT2 = 1.3;
+    const T_BEAT3 = 2.7;
+    const T_GROW = 1.5;
     const INTRO_SECONDS = growMode ? T_BEAT3 + T_GROW + 0.03 : 2.6;
     let settleFrames = 0;
     let introStarted = !introMode;
@@ -1497,8 +1497,8 @@ async function initLiquidGlassCarousel() {
         if (gl) {
           // landing: a strip of small cards rises from the bottom edge (centre first), then every card grows up out of it
           const dist = Math.min(1.5, Math.abs(glG) / Math.max(1, half / (glMap.avgSlot * STRIP)));
-          const delay = 0.36 * Math.pow(dist, 1.2); // seconds: the further from the centre, the later
-          const local = clamp01((introState.p * INTRO_SECONDS - 0.036 - delay) / 0.576);
+          const delay = 0.31 * Math.pow(dist, 1.2); // seconds: the further from the centre, the later
+          const local = clamp01((introState.p * INTRO_SECONDS - 0.03 - delay) / 0.56);
           const eR = easeOutCubic(local);
           h *= glCard.s;
           w *= glCard.s;
