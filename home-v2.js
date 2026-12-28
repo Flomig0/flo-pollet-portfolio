@@ -68,56 +68,44 @@
 
   // ---------- paper in WebGL ----------
   // Each print is a subdivided plane in a real perspective scene. The vertex shader rolls it around a
-  // cylinder (bend), peels it along its height (curl) and ripples it (wave). The fragment shader lights
-  // it from the surface normal, so a bent sheet reads as paper and not as a skewed rectangle.
+  // cylinder along its height (one soft bend, no ripple). The fragment shader samples the picture flat
+  // and only nudges it by the surface slope for a liquid feel.
   // Layout (x, y, rotation, scale, fade) still comes from the GSAP-animated DOM cards, so scroll
-  // timelines stay simple. bend / rx / ry / wave live in a small state object per card.
+  // timelines stay simple. bend / rx / ry live in a small state object per card.
   const VERT = `
     uniform vec2 uSize;
-    uniform float uBend, uCurl, uWave, uTime;
+    uniform float uBend;
     varying vec2 vUv;
     varying vec3 vNormalV;
-    varying vec3 vPosV;
 
-    vec3 deform(vec3 p, vec2 uvv) {
-      float A = uBend * 2.4;
+    // one axis only: the sheet flexes along its height, like a print held by its top edge
+    vec3 deform(vec3 p) {
+      float A = uBend * 2.2;
       if (abs(A) > 0.001) {
-        float th = (p.x / uSize.x) * A;
-        float R = uSize.x / A;
-        p.x = R * sin(th);
-        p.z += R * (1.0 - cos(th));
-      }
-      float C = uCurl * 2.2;
-      if (abs(C) > 0.001) {
-        float th = (p.y / uSize.y) * C;
-        float R = uSize.y / C;
+        float th = (p.y / uSize.y) * A;
+        float R = uSize.y / A;
         p.y = R * sin(th);
         p.z += R * (1.0 - cos(th));
       }
-      p.z += sin(uvv.y * 7.5 + uTime * 2.6 + uvv.x * 3.2) * uWave * uSize.x * 0.05 * (0.35 + uvv.y);
       return p;
     }
 
     void main() {
       vUv = uv;
       float e = 0.01;
-      vec3 p0 = deform(position, uv);
-      vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0), uv + vec2(e, 0.0));
-      vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0), uv + vec2(0.0, e));
-      vec3 n = normalize(cross(px - p0, py - p0));
-      vNormalV = normalize(normalMatrix * n);
-      vec4 mv = modelViewMatrix * vec4(p0, 1.0);
-      vPosV = mv.xyz;
-      gl_Position = projectionMatrix * mv;
+      vec3 p0 = deform(position);
+      vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0));
+      vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0));
+      vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
     }
   `;
   const FRAG = `
     uniform sampler2D uTex;
     uniform vec2 uSize;
-    uniform float uImg, uOpacity, uShade, uDisp;
+    uniform float uImg, uOpacity, uDisp;
     varying vec2 vUv;
     varying vec3 vNormalV;
-    varying vec3 vPosV;
 
     vec2 cover(vec2 uv) {
       float ca = uSize.x / uSize.y;
@@ -128,29 +116,16 @@
 
     void main() {
       vec3 n = normalize(vNormalV);
-      bool front = gl_FrontFacing;
-      if (!front) n = -n;
-      vec2 uv = cover(vUv);
-      // liquid look: the picture is refracted by the surface slope, split slightly per colour channel
-      vec2 off = n.xy * uDisp * 0.06;
-      vec3 col;
-      col.r = texture2D(uTex, uv + off * 1.0).r;
-      col.g = texture2D(uTex, uv + off * 1.35).g;
-      col.b = texture2D(uTex, uv + off * 1.7).b;
-      if (!front) col = mix(vec3(0.94), col, 0.08);
-
-      vec3 L = normalize(vec3(-0.35, 0.55, 0.85));
-      vec3 V = normalize(-vPosV);
-      float diff = dot(n, L);
-      float lit = mix(1.0, 0.8 + 0.3 * diff, uShade);
-      float spec = pow(max(dot(reflect(-L, n), V), 0.0), 18.0) * 0.16 * uShade;
-      col = col * lit + spec;
+      if (!gl_FrontFacing) n = -n;
+      // liquid feel: the picture is nudged by the surface slope, the same for every colour channel
+      vec3 col = texture2D(uTex, cover(vUv) + n.xy * uDisp * 0.035).rgb;
+      if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
       gl_FragColor = vec4(col, uOpacity);
       #include <colorspace_fragment>
     }
   `;
 
-  async function createPaperGL(stage, cards) {
+  async function createPaperGL(stage, cards, states) {
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
     const canvas = document.createElement("canvas");
     canvas.setAttribute("data-v2-gl", "");
@@ -163,8 +138,19 @@
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
     const loader = new THREE.TextureLoader();
+    const cw0 = cards[0].offsetWidth || 272;
+    // use the smallest Webflow-generated size that is still sharp enough, not the original upload
+    function pickSrc(img, want) {
+      const set = (img.getAttribute("srcset") || "")
+        .split(",")
+        .map((p) => p.trim().split(/\s+/))
+        .filter((p) => p[0] && /w$/.test(p[1] || ""))
+        .map((p) => ({ url: p[0], w: parseInt(p[1], 10) }))
+        .sort((a, b) => a.w - b.w);
+      if (!set.length) return img.currentSrc || img.src;
+      return (set.find((c) => c.w >= want) || set[set.length - 1]).url;
+    }
 
-    const states = cards.map(() => ({ bend: 0, rx: 0, ry: 0, wave: 0 }));
     let vel = 0;
     let W = 1, H = 1, cw = 1, ch = 1;
     let visible = true;
@@ -183,10 +169,6 @@
           uImg: { value: 1 },
           uOpacity: { value: 0 },
           uBend: { value: 0 },
-          uCurl: { value: 0 },
-          uWave: { value: 0 },
-          uTime: { value: 0 },
-          uShade: { value: 0 },
           uDisp: { value: 0 },
         },
       });
@@ -194,7 +176,7 @@
       mesh.renderOrder = i;
       scene.add(mesh);
       const img = el.querySelector("img");
-      const src = img && (img.currentSrc || img.src);
+      const src = img && pickSrc(img, cw0 * 1.6 * (window.devicePixelRatio > 1 ? 1.6 : 1));
       if (src) {
         loader.load(src, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
@@ -226,7 +208,6 @@
     const get = gsap.getProperty;
     const tick = (time) => {
       if (!visible) return;
-      const t = performance.now() / 1000;
       vel += (smearTarget - vel) * 0.12;
       items.forEach((it, i) => {
         const el = it.el;
@@ -248,13 +229,8 @@
         m.scale.set(sc, sc * scY, 1);
         const dir = i % 2 ? 1 : -1;
         u.uOpacity.value = op;
-        u.uBend.value = st.bend + dir * vel * 0.35;
-        u.uCurl.value = vel * 0.55 * dir;
-        u.uWave.value = st.wave + Math.abs(vel) * 0.8;
-        u.uTime.value = t;
-        const flex = Math.min(1, Math.abs(st.bend) * 1.6 + Math.abs(vel) * 1.4 + st.wave * 0.6);
-        u.uShade.value = 0.25 + 0.75 * flex;
-        u.uDisp.value = flex;
+        u.uBend.value = st.bend + dir * vel * 0.12;
+        u.uDisp.value = Math.min(1, Math.abs(u.uBend.value) * 2.2);
       });
       renderer.render(scene, camera);
     };
@@ -268,7 +244,6 @@
     gsap.ticker.add(tick);
 
     return {
-      states,
       setVelocity(v) { smearTarget = v; },
       destroy() {
         gsap.ticker.remove(tick);
@@ -356,13 +331,29 @@
 
     // WebGL paper layer; the DOM cards stay as invisible layout drivers (and the fallback if WebGL fails)
     let gl = null;
-    try {
-      gl = await createPaperGL(stage, cards);
-      stage.classList.add("v2-gl");
-    } catch (e) {
-      console.warn("home-v2: WebGL paper unavailable, using flat cards", e);
-    }
-    const states = gl ? gl.states : cards.map(() => ({ bend: 0, rx: 0, ry: 0, wave: 0 }));
+    const states = cards.map(() => ({ bend: 0, rx: 0, ry: 0 }));
+    // start WebGL (and download the pictures) only when the section is a couple of screens away
+    const glReady = new Promise((resolve) => {
+      const kick = async () => {
+        try {
+          gl = await createPaperGL(stage, cards, states);
+        } catch (e) {
+          console.warn("home-v2: WebGL paper unavailable, using flat cards", e);
+          stage.classList.add("v2-flat");
+        }
+        resolve();
+      };
+      const io = new IntersectionObserver(
+        ([en]) => {
+          if (en.isIntersecting) {
+            io.disconnect();
+            kick();
+          }
+        },
+        { rootMargin: "250% 0px" }
+      );
+      io.observe(stage);
+    });
 
     const mm = gsap.matchMedia();
     mm.add({ desktop: "(min-width: 768px)", mobile: "(max-width: 767px)" }, (ctx) => {
@@ -429,8 +420,8 @@
         const sgn = k % 2 ? 1 : -1;
         entry.fromTo(
           states[n],
-          { bend: dir * 1.4, rx: 1.0, ry: dir * 1.2, wave: 1.2 },
-          { bend: sgn * 0.12, rx: sgn * 0.08, ry: -sgn * 0.14, wave: 0, ease: "power2.out", duration: per * 2.6 },
+          { bend: 0.85, rx: 0.5, ry: dir * 0.55 },
+          { bend: sgn * 0.07, rx: sgn * 0.05, ry: -sgn * 0.08, ease: "power2.out", duration: per * 2.4 },
           k * stagger
         );
       });
@@ -453,7 +444,7 @@
       tl.to({}, { duration: exitAt });
       tl.to(cards, { yPercent: "-=80", autoAlpha: 0, ease: "power3.in", duration: 0.4, stagger: 0.03 }, exitAt);
       states.forEach((st, n) => {
-        tl.to(st, { bend: (n % 2 ? -1 : 1) * 0.9, rx: -0.7, wave: 0.6, ease: "power2.in", duration: 0.4 }, exitAt + n * 0.03);
+        tl.to(st, { bend: -0.4, rx: -0.4, ease: "power2.in", duration: 0.4 }, exitAt + n * 0.03);
       });
 
       if (reel) {
