@@ -1222,9 +1222,11 @@ async function initLiquidGlassCarousel() {
     let inView = true;
 
     // ---- optional intro, opt in with data-glass-intro on the wrapper (three beats) ----
-    const introMode = wrapper.hasAttribute("data-glass-intro");
+    let introSeen = false;
+    try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
+    const introMode = wrapper.hasAttribute("data-glass-intro") && !introSeen;
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = 3.6;
+    const INTRO_SECONDS = 2.2;
     let introStarted = !introMode;
     let introDone = !introMode;
     let introBeat = 0;
@@ -1254,28 +1256,29 @@ async function initLiquidGlassCarousel() {
         ease: "none",
         onStart: () => introEvent(1),
         onUpdate: () => {
-          if (introState.p >= 0.34) introEvent(2);
-          if (introState.p >= 0.66) introEvent(3);
+          if (introState.p >= 0.26) introEvent(2);
+          if (introState.p >= 0.62) introEvent(3);
         },
         onComplete: () => {
           introState.p = 1;
           introEvent(3);
+          try { sessionStorage.setItem("v2-intro-seen", "1"); } catch (e) {}
         },
       });
     }
 
     // seconds to wait before the caption shows, so it lands with the third beat
     function introHold() {
-      if (!introMode || introState.p >= 0.66) return 0;
-      return introStarted ? (0.66 - introState.p) * INTRO_SECONDS : 2.6;
+      if (!introMode || introState.p >= 0.62) return 0;
+      return introStarted ? (0.62 - introState.p) * INTRO_SECONDS : 1.6;
     }
 
     // beat 1: the lens starts strongly bent and settles flat
     function applyIntroLens() {
-      const k = 1 - easeOutExpo(clamp01(introState.p / 0.32));
-      lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 2.2 * k);
-      lensUniforms.uDispersion.value = lensDispersion * (1 + 5 * k);
-      lensUniforms.uRimTangential.value = (narrow ? lensRimWaveNarrow : lensRimWave) * (1 + 1.6 * k);
+      const k = 1 - easeOutExpo(clamp01(introState.p / 0.55));
+      lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 3.4 * k);
+      lensUniforms.uDispersion.value = lensDispersion * (1 + 9 * k);
+      lensUniforms.uRimTangential.value = (narrow ? lensRimWaveNarrow : lensRimWave) * (1 + 2.4 * k);
     }
 
     const dpr = renderer.getPixelRatio() || 1;
@@ -1376,20 +1379,20 @@ async function initLiquidGlassCarousel() {
           const hero = Math.abs(centerX) < slotWidth(i) / 2;
           if (hero) {
             // beat 1: the first image arrives on its own
-            const s = 0.5 + 0.5 * easeOutExpo(clamp01(introState.p / 0.32));
+            const s = 0.45 + 0.55 * easeOutExpo(clamp01(introState.p / 0.3));
             w *= s;
             h *= s;
           } else {
             // beat 2: the others slide out from behind it, nearest first
             const far = Math.min(1, Math.abs(centerX) / W);
-            const local = clamp01((introState.p - 0.34 - far * 0.28) / 0.42);
+            const local = clamp01((introState.p - 0.24 - far * 0.1) / 0.5);
             if (local <= 0) {
               p.mesh.visible = false;
               return;
             }
-            const e2 = easeOutQuart(local);
+            const e2 = easeOutExpo(local);
             px = centerX * e2;
-            const s = 0.86 + 0.14 * e2;
+            const s = 0.6 + 0.4 * e2;
             w *= s;
             h *= s;
             pz = -Math.min(40, Math.abs(centerX) / 20);
