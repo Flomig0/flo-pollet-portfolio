@@ -95,9 +95,9 @@
       float v = p.y / uSize.y + 0.5; // 0 = bottom edge, 1 = top edge
       float wb = pow(clamp(1.0 - v, 0.0, 1.0), 1.7);
       float A = uBend;
-      p.x *= 1.0 + wb * A * 0.6;
-      p.z += wb * A * uSize.x * 0.4;
-      p.y -= wb * A * uSize.y * 0.05;
+      p.x *= 1.0 + wb * A * 0.85;
+      p.z += wb * A * uSize.x * 0.55;
+      p.y -= wb * A * uSize.y * 0.07;
       return p;
     }
 
@@ -293,7 +293,7 @@
   // The whole pile drifts up faster than the bio text, so it covers more of the text as it grows.
   // The last print is the showreel; it arrives like the others, then opens up to the full frame.
   const N_PRINTS = 6;
-  const PEEK = 4; // px of each older print that shows above the next one, always the same
+  const PAR = 1.08; // the stack travels slightly faster than the text, so it never looks static against it
   const clamp01 = (v) => Math.min(1, Math.max(0, v));
   const lerp = (a, b, t) => a + (b - a) * t;
   const outCubic = (t) => 1 - Math.pow(1 - t, 3);
@@ -403,23 +403,27 @@
           card.style.height = Math.round(h) + "px";
         });
         gsap.set(cards, { xPercent: -50, yPercent: -50, x: 0, autoAlpha: 0, force3D: true });
-        const D = vh * 1.5; // pinned scroll while the prints arrive
+        const D = vh * 1.25; // pinned scroll while the prints arrive
         const win = cards.map((_, k) => (k === 0 ? [0, 0.2] : [0.16 + (k - 1) * 0.12, 0.36 + (k - 1) * 0.12]));
-        const rest = (settle) => vh - h * (0.85 + 0.15 * settle); // bleeds off the bottom while arriving, then sits flush on the bottom edge
+        const rest = (settle) => vh - h * (0.85 + 0.15 * settle); // the last print bleeds off the bottom while arriving, then sits flush on the bottom edge
+        // the first print is anchored to the bio text (it overlaps the last line); the last one sits at the bottom of the screen;
+        // the others are spread evenly in between, so the gaps open up as the first one rises with the text
+        const textRect = textEl ? textEl.getBoundingClientRect() : { height: 0 };
+        const fs = textEl ? parseFloat(getComputedStyle(textEl).fontSize) || 40 : 40;
+        const top0s = 0.22 * vh + textRect.height - fs * 0.7;
 
         apply = (p) => {
           const settle = clamp01((p - 0.88) / 0.12);
-          const es = cards.map((_, k) => outCubic(clamp01((p - win[k][0]) / (win[k][1] - win[k][0]))));
+          const top0 = top0s - PAR * D * p;
+          const topLast = rest(settle);
           cards.forEach((card, k) => {
             const t = clamp01((p - win[k][0]) / (win[k][1] - win[k][0]));
-            // each newer print that has landed pushes this one up by exactly PEEK
-            let landed = 0;
-            for (let j = k + 1; j < cards.length; j++) landed += es[j];
-            const yRest = rest(settle) - landed * PEEK + h / 2 - vh / 2;
+            const e = outCubic(t);
+            const slot = lerp(top0, topLast, k / (cards.length - 1));
+            const yRest = slot + h / 2 - vh / 2;
             const yFrom = vh + 30 + h / 2 - vh / 2;
-            const e = es[k];
             gsap.set(card, { y: lerp(yFrom, yRest, e), autoAlpha: t > 0 ? 1 : 0, zIndex: k + 1 });
-            states[k].bend = 1 - e; // opens out at the bottom while arriving, flat when it lands
+            states[k].bend = 1.25 * (1 - e); // opens out at the bottom while arriving, flat when it lands
             states[k].rx = 0.2 * (1 - e);
             states[k].ry = 0;
           });
@@ -458,11 +462,11 @@
           };
         }
 
-        // --- the pin starts when the bio text is about 60% down the screen; the text itself scrolls at the normal speed
+        // --- the pin starts when the bio text is near the top of the screen (22% down); the text itself scrolls at the normal speed
         holder.style.marginTop = "0px";
         const stageTop = stage.getBoundingClientRect().top + window.scrollY;
         const textTop = textEl ? textEl.getBoundingClientRect().top + window.scrollY : stageTop;
-        holder.style.marginTop = Math.round(textTop - 0.6 * vh - stageTop) + "px";
+        holder.style.marginTop = Math.round(textTop - 0.22 * vh - stageTop) + "px";
 
         pin = ScrollTrigger.create({
           trigger: stage,
