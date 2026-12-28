@@ -1252,7 +1252,7 @@ async function initLiquidGlassCarousel() {
     const v2Hero = wrapper.hasAttribute("data-glass-intro") && !!document.querySelector("[data-v2-title]");
     const growMode = v2Hero && introMode;
     if (v2Hero) {
-      wrapper.style.height = "var(--v2-car-h, var(--v2-car-final, 492px))";
+      wrapper.style.setProperty("height", "var(--v2-car-h, var(--v2-car-final, 492px))", "important"); // the Webflow class sets its height with !important
       wrapper.style.transition = "none";
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
