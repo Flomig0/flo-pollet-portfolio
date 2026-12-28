@@ -1257,7 +1257,7 @@ async function initLiquidGlassCarousel() {
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
     const introState = { p: introMode ? 0 : 1 };
-    const INTRO_SECONDS = growMode ? 4.8 : 2.6;
+    const INTRO_SECONDS = growMode ? 3.3 : 2.6;
     let introStarted = !introMode;
     let introDone = !introMode;
     let introBeat = 0;
@@ -1288,9 +1288,9 @@ async function initLiquidGlassCarousel() {
         onStart: () => introEvent(1),
         onUpdate: () => {
           if (growMode) {
-            if (introState.p >= 0.36) introEvent(2);
-            if (introState.p >= 0.58) introEvent(3);
-            if (introState.p >= 0.93) introEvent(4);
+            if (introState.p >= 0.24) introEvent(2);
+            if (introState.p >= 0.42) introEvent(3);
+            if (introState.p >= 0.86) introEvent(4);
           } else {
             if (introState.p >= 0.16) introEvent(2);
             if (introState.p >= 0.5) introEvent(3);
@@ -1313,9 +1313,9 @@ async function initLiquidGlassCarousel() {
 
     // beat 1: the lens starts strongly bent and settles flat
     const easeInOutQuart = (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2);
-    const STRIP = 0.3; // the strip is this share of the final carousel height
+    const STRIP = 0.37; // the strip is this share of the final carousel height
     function growState() {
-      const g = clamp01((introState.p - 0.58) / 0.38);
+      const g = clamp01((introState.p - 0.42) / 0.46);
       return { gRaw: g, gE: easeInOutQuart(g) };
     }
     function applyGrowVars() {
@@ -1331,13 +1331,13 @@ async function initLiquidGlassCarousel() {
     }
     function applyIntroLens() {
       if (growMode) {
-        const { gRaw, gE } = growState();
-        const k = 1 - easeOutExpo(clamp01(gRaw * 1.15));
+        // no distortion on the small strip: the lens opens up only as the cards become big
+        const { gE } = growState();
         const curH = H * (STRIP + (1 - STRIP) * gE);
+        const e = Math.max(0.001, gE * gE * (3 - 2 * gE) * gE);
         lensUniforms.uCenter.value.set(0.5, curH / 2 / H);
-        lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 2.2 * k);
-        lensUniforms.uDispersion.value = lensDispersion * (1 + 6 * k);
-        lensUniforms.uRimTangential.value = (narrow ? lensRimWaveNarrow : lensRimWave) * (1 + 1.6 * k);
+        lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H) * e;
+        lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H) * e;
         return;
       }
       const k = 1 - easeOutExpo(clamp01(introState.p / 0.55));
@@ -1448,15 +1448,15 @@ async function initLiquidGlassCarousel() {
         if (gl) {
           // landing: a strip of small cards rises from the bottom edge, then every card grows up out of it
           const rank = Math.min(Math.abs(centerX) / Math.max(1, slotWidth(i)), 8);
-          const hv = 0.45 + 0.55 * (((i * 37 + 11) % 10) / 9); // each card rises a different amount
-          const local = clamp01((introState.p - 0.02 - rank * 0.012) / 0.17);
+          const delay = 0.03 * Math.pow(rank, 1.25); // the further from the centre, the later (and increasingly so)
+          const local = clamp01((introState.p - 0.015 - delay) / 0.2);
           const eR = easeOutExpo(local);
           const gi = easeInOutQuart(clamp01((gl.gRaw - rank * 0.025) / 0.8));
           const s = STRIP + (1 - STRIP) * gi;
           h *= s;
           w *= s;
           px = centerX * sG;
-          py = -H / 2 + h / 2 - (1 - eR) * h * hv - (1 - eR) * 6;
+          py = -H / 2 + h / 2 - (1 - eR) * (h + 14);
         } else if (introState.p < 1) {
           const hero = Math.abs(centerX) < slotWidth(i) / 2;
           if (hero) {
@@ -1752,6 +1752,8 @@ async function initLiquidGlassCarousel() {
         if (introState.p >= 1) {
           introDone = true;
           lensUniforms.uCenter.value.set(0.5, 0.5);
+          lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H);
+          lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H);
         }
       }
 

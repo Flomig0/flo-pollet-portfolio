@@ -31,8 +31,7 @@
   // ---------- 1. hero landing: logo, strip, title, growing carousel ----------
   const LOGO_SVG =
     '<svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
-    '<circle cx="60" cy="60" r="55" fill="none" stroke="currentColor" stroke-width="6"/>' +
-    '<text x="60" y="76" text-anchor="middle" font-family="inherit" font-weight="700" font-size="46" fill="currentColor" letter-spacing="-2">FP</text></svg>';
+    '<text x="60" y="84" text-anchor="middle" font-family="Georgia, \'Times New Roman\', serif" font-weight="400" font-size="86" fill="currentColor" letter-spacing="-14">FP</text></svg>';
 
   function initHeroTitle() {
     const title = document.querySelector("[data-v2-title]");
@@ -42,31 +41,29 @@
     const container = title.closest(".v2-header-container") || title.parentElement;
     const root = document.documentElement;
 
-    // the hero is one viewport tall: carousel = whatever the title block leaves, never below its old height
+    // The hero is one viewport tall, in two parts: the carousel (a share of the viewport) at the bottom
+    // with an 8px margin under it, and the title part which fills whatever is left, bottom aligned.
+    // When the carousel grows during the intro the title part shrinks, so the title is pushed up and
+    // the gap between title and carousel never changes.
     document.body.classList.add("v2-hero");
     const css = document.createElement("style");
     css.textContent =
       ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
-      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)));align-items:flex-end}" +
-      ".v2-hero .v2-header-container{position:relative;width:100%}" +
-      ".v2-hero [data-v2-title]{transform-origin:0 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
-      ".v2-logo{position:absolute;color:inherit;pointer-events:none}" +
-      ".v2-logo--small{top:44px;left:50%;width:44px;height:44px;margin-left:-22px}" +
-      ".v2-logo--big{position:fixed;left:50%;top:50%;width:92px;height:92px;margin:-46px 0 0 -46px;z-index:5}";
+      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:flex-end;justify-content:center}" +
+      ".v2-hero .glass-carousel.projects-carousel{margin-bottom:8px}" +
+      ".v2-hero .v2-header-container{width:100%;padding:0 0 clamp(24px,2.6vw,48px);display:flex;flex-direction:column;align-items:center;text-align:center}" +
+      ".v2-hero .v2-header-container .home-header{width:100%}" +
+      ".v2-hero [data-v2-title]{text-align:center;transform-origin:50% 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
+      "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
+      ".v2-logo{color:inherit;pointer-events:none}" +
+      ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
+      ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}";
     document.head.appendChild(css);
 
-    const natural = () => {
-      root.style.setProperty("--v2-car-final", "492px");
-      root.style.removeProperty("--v2-car-h");
-      const was = header.style.minHeight;
-      header.style.minHeight = "0px";
-      const h = header.offsetHeight;
-      header.style.minHeight = was;
-      return h;
-    };
     const setFinal = () => {
-      const head = natural();
-      root.style.setProperty("--v2-car-final", Math.max(492, Math.round(window.innerHeight - head)) + "px");
+      const vh = window.innerHeight;
+      const minH = window.innerWidth >= 768 ? 340 : 492;
+      root.style.setProperty("--v2-car-final", Math.max(minH, Math.round(vh * 0.44)) + "px");
     };
     setFinal();
     let rt;
@@ -76,9 +73,9 @@
     const small = document.createElement("div");
     small.className = "v2-logo v2-logo--small";
     small.innerHTML = LOGO_SVG;
-    container.appendChild(small);
+    container.insertBefore(small, container.firstChild);
 
-    const instant = reduced || introSeen || !window.SplitText;
+    const instant = reduced || !window.SplitText;
     if (instant) {
       title.style.visibility = "visible";
       return;
@@ -98,18 +95,23 @@
       charsClass: "title-char",
       linesClass: "title-line",
     });
-    // staircase: the second line steps in from the left
-    if (window.innerWidth >= 768 && split.lines[1]) split.lines[1].style.paddingLeft = "11vw";
     gsap.set(split.chars, { yPercent: 110, autoAlpha: 0 });
     title.style.visibility = "visible";
 
-    // the title starts big (as wide as the screen allows) and settles to its normal size as the carousel grows
-    const widest = split.lines.reduce((m, l) => {
-      const last = l.querySelectorAll(".title-char");
-      const end = last.length ? last[last.length - 1].getBoundingClientRect().right : 0;
-      return Math.max(m, end - title.getBoundingClientRect().left);
-    }, 1);
-    const S = Math.max(1, Math.min(2.6, (window.innerWidth * 0.92) / widest));
+    // the title starts big (nearly the full width of the screen) and settles to its real size
+    const measureS = () => {
+      const widest = split.lines.reduce((m, l) => {
+        const cs = l.querySelectorAll(".title-char");
+        if (!cs.length) return m;
+        const w = cs[cs.length - 1].getBoundingClientRect().right - cs[0].getBoundingClientRect().left;
+        return Math.max(m, w);
+      }, 1);
+      const sc = parseFloat(getComputedStyle(title).getPropertyValue("--v2-grow")) ;
+      return Math.max(1, Math.min(3, (window.innerWidth * 0.95) / widest));
+    };
+    root.style.setProperty("--v2-grow", "1");
+    root.style.setProperty("--v2-title-s", "1");
+    const S = measureS();
     root.style.setProperty("--v2-title-s", S.toFixed(3));
     root.style.setProperty("--v2-grow", "0");
 
@@ -118,23 +120,23 @@
       if (done[b]) return;
       done[b] = 1;
       if (b === 1) {
-        gsap.to(big, { clipPath: "inset(0% 0 0 0)", duration: 0.9, ease: "expo.out", delay: 0.15 });
+        gsap.to(big, { clipPath: "inset(0% 0 0 0)", duration: 0.7, ease: "expo.out", delay: 0.1 });
       } else if (b === 2) {
-        gsap.to(big, { clipPath: "inset(0 0 100% 0)", duration: 0.6, ease: "expo.inOut", onComplete: () => big.remove() });
-        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.6, ease: "expo.out", stagger: 0.03, delay: 0.25 });
+        gsap.to(big, { clipPath: "inset(0 0 100% 0)", duration: 0.5, ease: "expo.inOut", onComplete: () => big.remove() });
+        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.55, ease: "expo.out", stagger: 0.025, delay: 0.15 });
         gsap.fromTo(
           split.chars,
           { color: (i) => colors[i % colors.length] },
-          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.04, delay: 0.25 }
+          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.03, delay: 0.15 }
         );
       } else if (b === 3) {
-        gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.8, ease: "expo.out", delay: 0.5 });
+        gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.7, ease: "expo.out", delay: 0.45 });
       } else if (b === 4) {
-        // the carousel has pushed the title up: letters overshoot a touch and settle
+        // the carousel stops: the title it has been pushing carries on a touch and settles back
         gsap.fromTo(
           split.chars,
           { y: 0 },
-          { keyframes: [{ y: -9, duration: 0.2, ease: "power2.out" }, { y: 0, duration: 0.7, ease: "elastic.out(1.1, 0.4)" }], stagger: 0.022 }
+          { keyframes: [{ y: -14, duration: 0.14, ease: "power2.out" }, { y: 0, duration: 1.0, ease: "elastic.out(1, 0.3)" }], stagger: 0.012 }
         );
       }
     };
