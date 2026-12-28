@@ -65,8 +65,8 @@
       ".v2-logo{color:inherit;pointer-events:none}" +
       ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
       ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}" +
-      // phone mockups (375): title 36px and 24px above the carousel like Home V1, logo 32px above the title, bio text starts ~80px under the carousel
-      "@media (max-width:767px){.v2-hero [data-v2-title]{font-size:36px}.v2-hero .v2-header-container{padding-bottom:24px}.v2-hero .v2-logo--small{height:62px;margin-bottom:32px}.v2-hero .home-bio_container{padding-top:80px}}";
+      // phone mockups (375): title 36px and 24px above the carousel like Home V1, logo 32px above the title, bio text starts ~48px under the carousel
+      "@media (max-width:767px){.v2-hero [data-v2-title]{font-size:36px}.v2-hero .v2-header-container{padding-bottom:24px}.v2-hero .v2-logo--small{height:62px;margin-bottom:32px}.v2-hero .home-bio_container{padding-top:40px}}";
     document.head.appendChild(css);
 
     const setFinal = () => {
@@ -743,7 +743,8 @@
           if (!reel.dataset.v2Ratio) reel.dataset.v2Ratio = String(reel.offsetHeight / Math.max(1, reel.offsetWidth) || 9 / 16);
           const fRatio = parseFloat(reel.dataset.v2Ratio) || 9 / 16;
           const W = Math.max(1, Math.round(vw - 2 * padPx));
-          const H = Math.max(1, Math.min(Math.round(W * fRatio), Math.round(vh - 2 * padPx)));
+          // phone: the showreel fills the screen height (100vh minus the section padding top and bottom); larger screens keep the film's 16:9
+          const H = Math.max(1, mobile ? Math.round(vh - 2 * padPx) : Math.min(Math.round(W * fRatio), Math.round(vh - 2 * padPx)));
           reel.style.width = W + "px";
           reel.style.height = H + "px";
           reelW = W;
