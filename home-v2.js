@@ -405,7 +405,7 @@
         const stackH = (n - 1) * GAP + h;
         const RISE_A = Math.max(0.3 * vh, top0s - (vh / 2 - stackH / 2)); // phase A ends when the whole pile is centred on the screen
         const DA = RISE_A / (PAR * vh);
-        const DB = mobile ? 0.75 : 0.9;
+        const DB = mobile ? 0.65 : 0.8;
         const D = vh * (DA + DB);
         const fA = DA / (DA + DB);
         const yFromC = vh + 30 + h / 2 - vh / 2; // centre offset of a print waiting just below the screen
@@ -463,7 +463,6 @@
           const pa = clamp01(p / fA);
           const pb = clamp01((p - fA) / (1 - fA));
           const top0 = top0s - PAR * D * p; // the pile always travels with the text, a touch faster
-          const top0r = top0s - PAR * vh * DA * pa; // the reel rides with it until the pile is centred, then holds the centre
           const slotY = (k) => top0 + k * GAP + h / 2 - vh / 2;
           const arrive = (k) => outCubic(clamp01((pa - win[k][0]) / (win[k][1] - win[k][0])));
           cards.forEach((card, k) => {
@@ -476,8 +475,8 @@
           });
           if (reel) {
             const k = cards.length;
-            const x2 = inOut(clamp01((pb - 0.1) / 0.9));
-            const y = lerp(yFromC, top0r + k * GAP + h / 2 - vh / 2, arrive(k)) * (1 - x2); // part of the pile (same spacing) until the pile is centred, then it eases to the exact centre as it opens while the rest leaves with the text
+            const x2 = inOut(clamp01(pb / 0.7)); // starts the moment the pile is centred, fully open a little before the pin ends
+            const y = lerp(yFromC, slotY(k), arrive(k)) * (1 - x2); // it travels with the pile exactly; as it opens it drifts to the centre of the screen
             const sc = lerp(ss, 1, x2);
             const cx = lerp(cropX, 0, x2).toFixed(2);
             const cy = lerp(cropY, 0, x2).toFixed(2);
