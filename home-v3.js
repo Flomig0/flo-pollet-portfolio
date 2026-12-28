@@ -427,6 +427,7 @@
       });
       const rmesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 40, 40), rmat);
       rmesh.renderOrder = 100;
+      window.__reelDbg = { rmesh, rmat, scene };
       rmesh.visible = false;
       scene.add(rmesh);
       const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, mix: 0, op: 0 };
@@ -685,6 +686,9 @@
         const w = mobile ? Math.min(vw * 0.72, 300) : Math.min(vw * 0.26, 390);
         const h = w * 1.25;
         const GAP = 8;
+        // the final showreel frame keeps the section's side padding (.section-large: 1.25rem, 1rem on tablet, 0.9375rem on phones) on every side
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const padPx = rem * (vw <= 479 ? 0.9375 : vw <= 991 ? 1 : 1.25);
         cards.forEach((card) => {
           card.style.width = Math.round(w) + "px";
           card.style.height = Math.round(h) + "px";
@@ -695,7 +699,9 @@
         const textH = textEl ? textEl.getBoundingClientRect().height : 0;
         const fs = textEl ? parseFloat(getComputedStyle(textEl).fontSize) || 40 : 40;
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
-        const top0s = X * vh + textH - fs * 0.7;
+        // the first print waits just below the bottom edge at the start of the pin, so it only shows up once the text has been read (FIRST_TOP: 1 = right at the edge)
+        const FIRST_TOP = 1.0;
+        const top0s = vh * FIRST_TOP + 12;
         const n = cards.length + (reel ? 1 : 0);
         // the cards form a simple vertical column (like a flex box, GAP between them); the column rises with the scroll and each card pushes the one above it up and out
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
@@ -728,8 +734,12 @@
         let reelW = 1;
         let reelH = 1;
         if (reel) {
-          const W = Math.max(1, reel.offsetWidth);
-          const H = Math.max(1, reel.offsetHeight);
+          if (!reel.dataset.v2Ratio) reel.dataset.v2Ratio = String(reel.offsetHeight / Math.max(1, reel.offsetWidth) || 9 / 16);
+          const fRatio = parseFloat(reel.dataset.v2Ratio) || 9 / 16;
+          const W = Math.max(1, Math.round(vw - 2 * padPx));
+          const H = Math.max(1, Math.min(Math.round(W * fRatio), Math.round(vh - 2 * padPx)));
+          reel.style.width = W + "px";
+          reel.style.height = H + "px";
           reelW = W;
           reelH = H;
           reelVid = reel.querySelector("video");
@@ -794,14 +804,19 @@
           if (reel) {
             const k = cards.length;
             const x2 = inOut(clamp01(pb / 0.7)); // starts the moment the pile is centred, fully open a little before the pin ends
-            const y = slotY(k) * (1 - x2); // it travels with the column exactly; as it opens it drifts to the centre of the screen
+            // top-aligned: the top edge rides with the column until it reaches its place in the frame (centred, padding on every side), then the sheet grows downwards, never over the print above it
+            const curH = lerp(h, reelH, x2);
+            const colTop = top0 + k * (h + GAP);
+            const top = Math.max((vh - reelH) / 2, colTop);
+            const y = top + curH / 2 - vh / 2; // centre offset from the middle of the screen
+            const onR = top < vh + 40 && top + curH > -40;
             const sc = lerp(ss, 1, x2);
             const cx = lerp(cropX, 0, x2).toFixed(2);
             const cy = lerp(cropY, 0, x2).toFixed(2);
             gsap.set(reel, {
               y,
               scale: sc,
-              autoAlpha: onScreen(y) ? 1 : 0,
+              autoAlpha: onR ? 1 : 0,
               clipPath: `inset(${cy}% ${cx}% ${cy}% ${cx}% round ${(cornerPx() / sc).toFixed(2)}px)`,
             });
             // in WebGL the sheet is drawn by the paper layer (bend while low on the screen, bend + ripple while it opens);
@@ -816,13 +831,13 @@
                 bend: Math.max(bendAt(vh / 2 + y), 0.3 * Math.sin(Math.PI * x2)),
                 rip: Math.sin(Math.PI * x2),
                 mix: mixv * mixv * (3 - 2 * mixv),
-                op: onScreen(y) ? 1 : 0,
+                op: onR ? 1 : 0,
               });
             }
             if (reelVid) {
               reelVid.style.opacity = glReel ? "0" : "";
               // the film is already running when the card shows up (unless the visitor paused it)
-              if (glReel && onScreen(y) && reelVid.paused && reelVid.dataset.userPaused !== "1") reelVid.play().catch(() => {});
+              if (glReel && onR && reelVid.paused && reelVid.dataset.userPaused !== "1") reelVid.play().catch(() => {});
             }
             // the portrait poster overlay is only the fallback when WebGL is not available
             if (posterImg) posterImg.style.opacity = glReel ? "0" : String(1 - clamp01(x2 / 0.4));
