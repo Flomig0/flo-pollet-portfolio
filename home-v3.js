@@ -215,11 +215,11 @@
     // the top edge stays flat; the lower the point on the print, the more it opens out and comes toward you
     vec3 deform(vec3 p) {
       float v = p.y / uSize.y + 0.5; // 0 = bottom edge, 1 = top edge
-      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 1.7);
+      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 2.0);
       float A = uBend;
-      p.x *= 1.0 + wb * A * 0.85;
-      p.z += wb * A * uSize.x * 0.55;
-      p.y -= wb * A * uSize.y * 0.07;
+      p.x *= 1.0 + wb * A * 0.55; // corners spread less than before, the fold does the work
+      p.z += wb * A * uSize.x * 0.95;
+      p.y -= wb * A * uSize.y * 0.12;
       return p;
     }
 
@@ -254,6 +254,7 @@
       // liquid feel: the picture is nudged by the surface slope, the same for every colour channel
       vec3 col = texture2D(uTex, (cover(vUv) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + n.xy * uDisp * 0.035).rgb;
       if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
+      col *= 1.0 + 0.14 * (dot(n, normalize(vec3(0.0, 0.55, 0.83))) - 0.83); // very light shading so the fold reads in 3D; a flat card is untouched
       // rounded corners, same radius as the rest of the site (in screen px of the flat sheet)
       vec2 hsz = uSize * 0.5;
       vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
@@ -275,10 +276,10 @@
     vec3 deform(vec2 q) {
       vec3 p = vec3(q * uSize, 0.0);
       float v = q.y + 0.5; // 0 = bottom edge, 1 = top edge
-      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 1.7);
-      p.x *= 1.0 + wb * uBend * 0.85;
-      p.z += wb * uBend * uSize.x * 0.55;
-      p.y -= wb * uBend * uSize.y * 0.07;
+      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 2.0);
+      p.x *= 1.0 + wb * uBend * 0.55;
+      p.z += wb * uBend * uSize.x * 0.95;
+      p.y -= wb * uBend * uSize.y * 0.12;
       // ripple: a soft wave travelling up the sheet while it opens
       p.z += uRip * uSize.y * 0.035 * sin(v * 11.0 - uTime * 7.0) * (0.35 + 0.65 * sin(3.14159 * v));
       return p;
@@ -319,6 +320,7 @@
       vec3 col = mix(a, b, uMix);
       // video frames reach the shader still sRGB-encoded; bring them to linear like the pictures, or the output stage washes them out
       col = mix(col, pow(col, vec3(2.2)), uVid);
+      col *= 1.0 + 0.14 * (dot(n, normalize(vec3(0.0, 0.55, 0.83))) - 0.83); // very light shading so the fold reads in 3D; a flat card is untouched
       vec2 hsz = uSize * 0.5;
       vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
       float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
@@ -786,7 +788,7 @@
             gsap.set(card, { y, autoAlpha: onScreen(y) ? 1 : 0, zIndex: k + 1 });
             const b = bendAt(vh / 2 + y);
             states[k].bend = b;
-            states[k].rx = (0.2 * b) / 1.25;
+            states[k].rx = (0.3 * b) / 1.25;
             states[k].ry = 0;
           });
           if (reel) {
