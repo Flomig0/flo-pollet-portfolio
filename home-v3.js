@@ -1,0 +1,973 @@
+/* =====================================================
+   Home V2 motion (loaded on the Home V2 page only)
+   1. Hero title arrives on the third beat of the carousel intro
+   2. Bio: text first, then a pile of tossed prints builds over it
+   3. The last print grows into the showreel frame
+   ===================================================== */
+(function () {
+  if (!window.gsap || !window.ScrollTrigger) return;
+  gsap.registerPlugin(ScrollTrigger);
+  if (window.SplitText) gsap.registerPlugin(SplitText);
+
+  // the site's own corner radius ("Corner Radius / Small" variable), so every image and video matches
+  const cornerPx = () => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;width:var(--corner-radius--small, 0.25rem)";
+    document.body.appendChild(probe);
+    const px = probe.getBoundingClientRect().width || 4;
+    probe.remove();
+    return px;
+  };
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let introSeen = false;
+  // Home V2 plays its landing animation on every visit, so there is no "seen" flag
+
+  // a stable pseudo random number per card, so the pile looks the same every time
+  const rnd = (i, k) => {
+    const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
+    return x - Math.floor(x);
+  };
+
+  // the bio keeps its two highlighted phrases but the scroll-drawn underline is gone on Home V2
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = ".home-bio-span{background-image:none !important}";
+    document.head.appendChild(st);
+  })();
+
+  // ---------- 1. hero landing: logo, strip, title, growing carousel ----------
+  const LOGO_SVG =
+    '<svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
+    '<text x="60" y="84" text-anchor="middle" font-family="Georgia, \'Times New Roman\', serif" font-weight="400" font-size="86" fill="currentColor" letter-spacing="-14">FP</text></svg>';
+
+  function initHeroTitle() {
+    const title = document.querySelector("[data-v2-title]");
+    if (!title) return;
+    const carousel = document.querySelector("[data-glass-intro]");
+    const header = title.closest("section");
+    const container = title.closest(".v2-header-container") || title.parentElement;
+    const root = document.documentElement;
+
+    // The hero is one viewport tall, in two parts: the carousel (a share of the viewport) at the bottom
+    // with an 8px margin under it, and the title part which fills whatever is left, bottom aligned.
+    // When the carousel grows during the intro the title part shrinks, so the title is pushed up and
+    // the gap between title and carousel never changes.
+    document.body.classList.add("v2-hero");
+    const css = document.createElement("style");
+    css.textContent =
+      ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
+      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:flex-end !important;justify-content:center}" +
+      ".v2-hero .glass-carousel.projects-carousel{margin-bottom:8px}" +
+      ".v2-hero .v2-header-container{margin-top:auto !important;width:100%;padding:0 0 48px;display:flex;flex-direction:column;align-items:center;text-align:center}" +
+      ".v2-hero .v2-header-container .home-header{width:100%}" +
+      ".v2-hero [data-v2-title]{text-align:center;transform-origin:50% 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
+      "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
+      ".v2-logo{color:inherit;pointer-events:none}" +
+      ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
+      ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}";
+    document.head.appendChild(css);
+
+    const setFinal = () => {
+      const vh = window.innerHeight;
+      const minH = window.innerWidth >= 768 ? 340 : 492;
+      root.style.setProperty("--v2-car-final", Math.max(minH, Math.round(vh * 0.44)) + "px");
+    };
+    setFinal();
+    let rt;
+    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(setFinal, 150); });
+
+    // placeholder logo (swap the SVG for the real mark whenever it exists)
+    const small = document.createElement("div");
+    small.className = "v2-logo v2-logo--small";
+    small.innerHTML = LOGO_SVG;
+    container.insertBefore(small, container.firstChild);
+
+    const instant = reduced || !window.SplitText;
+    if (instant) {
+      title.style.visibility = "visible";
+      return;
+    }
+    const big = document.createElement("div");
+    big.className = "v2-logo v2-logo--big";
+    big.innerHTML = LOGO_SVG;
+    document.body.appendChild(big);
+    gsap.set(small, { clipPath: "inset(100% 0 0 0)" });
+    gsap.set(big, { clipPath: "inset(100% 0 0 0)" });
+
+    // no scrolling while the landing animation plays (the scrollbar stays, input is blocked)
+    const htmlEl = document.documentElement;
+    const stopInput = (e) => e.preventDefault();
+    const stopKeys = (e) => {
+      if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key)) e.preventDefault();
+    };
+    let lenisStopped = false;
+    const keepTop = () => {
+      const l = window.__lenis;
+      if (l && !lenisStopped) { // Lenis exists: stop it, which also blocks native scrolling
+        lenisStopped = true;
+        l.scrollTo(0, { immediate: true, force: true });
+        l.stop();
+      }
+      if (window.scrollY > 0) {
+        if (l) l.scrollTo(0, { immediate: true, force: true });
+        else window.scrollTo(0, 0);
+      }
+    };
+    let locked = true;
+    window.addEventListener("wheel", stopInput, { passive: false });
+    window.addEventListener("touchmove", stopInput, { passive: false });
+    window.addEventListener("keydown", stopKeys);
+    gsap.ticker.add(keepTop);
+    const unlock = () => {
+      if (!locked) return;
+      locked = false;
+      window.removeEventListener("wheel", stopInput);
+      window.removeEventListener("touchmove", stopInput);
+      window.removeEventListener("keydown", stopKeys);
+      gsap.ticker.remove(keepTop);
+      if (window.__lenis && lenisStopped) window.__lenis.start();
+    };
+    setTimeout(unlock, 15000); // never leave the page locked
+
+    const colors = ["#CDCDCD", "#F3F3F3"];
+    const original = getComputedStyle(title).color;
+    const split = SplitText.create(title, {
+      type: "lines,chars",
+      mask: "chars",
+      charsClass: "title-char",
+      linesClass: "title-line",
+    });
+    gsap.set(split.chars, { yPercent: 110, autoAlpha: 0 });
+    title.style.visibility = "visible";
+
+    // the title starts big (nearly the full width of the screen) and settles to its real size
+    const measureS = () => {
+      const widest = split.lines.reduce((m, l) => {
+        const cs = l.querySelectorAll(".title-char");
+        if (!cs.length) return m;
+        const w = cs[cs.length - 1].getBoundingClientRect().right - cs[0].getBoundingClientRect().left;
+        return Math.max(m, w);
+      }, 1);
+      return Math.max(1, Math.min(3, (window.innerWidth * 0.95) / widest));
+    };
+    root.style.setProperty("--v2-grow", "1");
+    root.style.setProperty("--v2-title-s", "1");
+    const S = measureS();
+    root.style.setProperty("--v2-title-s", S.toFixed(3));
+    root.style.setProperty("--v2-grow", "0");
+
+    const done = { 1: 0, 2: 0, 3: 0, 4: 0 };
+    const onBeat = (b) => {
+      if (done[b]) return;
+      done[b] = 1;
+      if (b === 1) {
+        gsap.to(big, { clipPath: "inset(0% 0 0 0)", duration: 0.7, ease: "power3.out", delay: 0.1 });
+      } else if (b === 2) {
+        gsap.to(big, { clipPath: "inset(0 0 100% 0)", duration: 0.4, ease: "power3.out", onComplete: () => big.remove() });
+        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.45, ease: "power3.out", stagger: 0.013, delay: 0.1 });
+        gsap.fromTo(
+          split.chars,
+          { color: (i) => colors[i % colors.length] },
+          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.013, delay: 0.1 }
+        );
+      } else if (b === 3) {
+        gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.6, ease: "power3.out", delay: 0.3 });
+      } else if (b === 4) {
+        unlock(); // the landing animation is done
+        return; // bounce parked for now
+
+        // the carousel stops: the title it has been pushing carries on a touch and settles back
+        gsap.fromTo(
+          split.chars,
+          { y: 0 },
+          { keyframes: [{ y: -14, duration: 0.14, ease: "power2.out" }, { y: 0, duration: 1.0, ease: "elastic.out(1, 0.3)" }], stagger: 0.012 }
+        );
+      }
+    };
+    if (carousel) {
+      carousel.addEventListener("glassintro", (e) => {
+        const b = e.detail && e.detail.beat;
+        for (let k = 1; k <= b; k++) onBeat(k);
+      });
+      setTimeout(() => { if (done[1]) return; for (let k = 1; k <= 4; k++) onBeat(k); root.style.removeProperty("--v2-grow"); }, 12000); // safety net if the carousel never starts
+    } else {
+      for (let k = 1; k <= 4; k++) onBeat(k);
+      root.style.removeProperty("--v2-grow");
+    }
+  }
+
+
+  // how much, and which way, each print answers to scroll speed (sign = direction of the bend)
+  const AMP = [1, -0.85, 0.95, -1, 0.8, -0.9, 0.9, -0.8, 1, -0.95, 0.85];
+
+  // ---------- paper in WebGL ----------
+  // Each print is a subdivided plane in a real perspective scene. The vertex shader rolls it around a
+  // cylinder along its height (one soft bend, no ripple). The fragment shader samples the picture flat
+  // and only nudges it by the surface slope for a liquid feel.
+  // Layout (x, y, rotation, scale, fade) still comes from the GSAP-animated DOM cards, so scroll
+  // timelines stay simple. bend / rx / ry live in a small state object per card.
+  const VERT = `
+    uniform vec2 uSize;
+    uniform float uBend, uLens, uH;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    // the top edge stays flat; the lower the point on the print, the more it opens out and comes toward you
+    vec3 deform(vec3 p) {
+      float v = p.y / uSize.y + 0.5; // 0 = bottom edge, 1 = top edge
+      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 1.7);
+      float A = uBend;
+      p.x *= 1.0 + wb * A * 0.85;
+      p.z += wb * A * uSize.x * 0.55;
+      p.y -= wb * A * uSize.y * 0.07;
+      return p;
+    }
+
+    void main() {
+      vUv = uv;
+      float e = 0.01;
+      vec3 p0 = deform(position);
+      vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0));
+      vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0));
+      vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+    }
+  `;
+  const FRAG = `
+    uniform sampler2D uTex;
+    uniform vec2 uSize;
+    uniform float uImg, uOpacity, uDisp, uRadius;
+    uniform vec2 uPar;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec2 cover(vec2 uv) {
+      float ca = uSize.x / uSize.y;
+      if (uImg > ca) uv.x = (uv.x - 0.5) * (ca / uImg) + 0.5;
+      else uv.y = (uv.y - 0.5) * (uImg / ca) + 0.5;
+      return uv;
+    }
+
+    void main() {
+      vec3 n = normalize(vNormalV);
+      if (!gl_FrontFacing) n = -n;
+      // liquid feel: the picture is nudged by the surface slope, the same for every colour channel
+      vec3 col = texture2D(uTex, (cover(vUv) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + n.xy * uDisp * 0.035).rgb;
+      if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
+      // rounded corners, same radius as the rest of the site (in screen px of the flat sheet)
+      vec2 hsz = uSize * 0.5;
+      vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+      float mask = 1.0 - smoothstep(-0.75, 0.75, d);
+      gl_FragColor = vec4(col, uOpacity * mask);
+      #include <colorspace_fragment>
+    }
+  `;
+
+  // The showreel sheet: same family as the prints, but sized live (card -> full frame), with a poster -> film crossfade
+  // and a soft ripple + bend while it opens.
+  const REEL_VERT = `
+    uniform vec2 uSize;
+    uniform float uBend, uRip, uTime;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec3 deform(vec2 q) {
+      vec3 p = vec3(q * uSize, 0.0);
+      float v = q.y + 0.5; // 0 = bottom edge, 1 = top edge
+      float wb = pow(clamp(1.0 - v, 0.0, 1.0), 1.7);
+      p.x *= 1.0 + wb * uBend * 0.85;
+      p.z += wb * uBend * uSize.x * 0.55;
+      p.y -= wb * uBend * uSize.y * 0.07;
+      // ripple: a soft wave travelling up the sheet while it opens
+      p.z += uRip * uSize.y * 0.035 * sin(v * 11.0 - uTime * 7.0) * (0.35 + 0.65 * sin(3.14159 * v));
+      return p;
+    }
+
+    void main() {
+      vUv = uv;
+      float e = 0.01;
+      vec2 q = position.xy;
+      vec3 p0 = deform(q);
+      vec3 px = deform(q + vec2(e, 0.0));
+      vec3 py = deform(q + vec2(0.0, e));
+      vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+    }
+  `;
+  const REEL_FRAG = `
+    uniform sampler2D uTexA, uTexB;
+    uniform vec2 uSize;
+    uniform float uImgA, uImgB, uMix, uOpacity, uDisp, uRadius, uVid;
+    uniform vec2 uPar;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec2 cover(vec2 uv, float img) {
+      float ca = uSize.x / uSize.y;
+      if (img > ca) uv.x = (uv.x - 0.5) * (ca / img) + 0.5;
+      else uv.y = (uv.y - 0.5) * (img / ca) + 0.5;
+      return uv;
+    }
+
+    void main() {
+      vec3 n = normalize(vNormalV);
+      if (!gl_FrontFacing) n = -n;
+      vec2 nudge = n.xy * uDisp * 0.035;
+      vec3 a = texture2D(uTexA, (cover(vUv, uImgA) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + nudge).rgb;
+      vec3 b = texture2D(uTexB, (cover(vUv, uImgB) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y) + nudge).rgb;
+      vec3 col = mix(a, b, uMix);
+      // video frames reach the shader still sRGB-encoded; bring them to linear like the pictures, or the output stage washes them out
+      col = mix(col, pow(col, vec3(2.2)), uVid);
+      vec2 hsz = uSize * 0.5;
+      vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+      float mask = 1.0 - smoothstep(-0.75, 0.75, d);
+      gl_FragColor = vec4(col, uOpacity * mask);
+      #include <colorspace_fragment>
+    }
+  `;
+
+  async function createPaperGL(stage, cards, states, reelVideo) {
+    const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
+    const canvas = document.createElement("canvas");
+    canvas.setAttribute("data-v2-gl", "");
+    Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none", zIndex: "2" });
+    stage.insertBefore(canvas, stage.firstChild);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setClearColor(0x000000, 0);
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
+    const loader = new THREE.TextureLoader();
+    const cw0 = cards[0].offsetWidth || 272;
+    // use the smallest Webflow-generated size that is still sharp enough, not the original upload
+    function pickSrc(img, want) {
+      const set = (img.getAttribute("srcset") || "")
+        .split(",")
+        .map((p) => p.trim().split(/\s+/))
+        .filter((p) => p[0] && /w$/.test(p[1] || ""))
+        .map((p) => ({ url: p[0], w: parseInt(p[1], 10) }))
+        .sort((a, b) => a.w - b.w);
+      if (!set.length) return img.currentSrc || img.src;
+      return (set.find((c) => c.w >= want) || set[set.length - 1]).url;
+    }
+
+    let vel = 0;
+    let W = 1, H = 1, cw = 1, ch = 1;
+    let visible = true;
+
+    const items = cards.map((el, i) => {
+      const geo = new THREE.PlaneGeometry(1, 1, 30, 40);
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthTest: false,
+        uniforms: {
+          uTex: { value: null },
+          uSize: { value: new THREE.Vector2(1, 1) },
+          uImg: { value: 1 },
+          uOpacity: { value: 0 },
+          uBend: { value: 0 },
+          uLens: { value: 0 },
+          uH: { value: 1 },
+          uDisp: { value: 0 },
+          uRadius: { value: cornerPx() },
+          uPar: { value: new THREE.Vector2(1, 0) },
+        },
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.renderOrder = i;
+      scene.add(mesh);
+      const img = el.querySelector("img");
+      const src = img && pickSrc(img, cw0 * 1.6 * (window.devicePixelRatio > 1 ? 1.6 : 1));
+      if (src) {
+        loader.load(src, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          mat.uniforms.uTex.value = tex;
+          mat.uniforms.uImg.value = tex.image.width / tex.image.height;
+        });
+      }
+      return { el, mesh, mat, geo, cw: 272, ch: 352 };
+    });
+
+    // --- the showreel sheet
+    let reelApi = null;
+    if (reelVideo) {
+      const posterA = reelVideo.dataset.posterMobile || reelVideo.dataset.posterDesktop;
+      const posterB = reelVideo.dataset.posterDesktop || posterA;
+      const rmat = new THREE.ShaderMaterial({
+        vertexShader: REEL_VERT,
+        fragmentShader: REEL_FRAG,
+        side: THREE.DoubleSide,
+        transparent: true,
+        depthTest: false,
+        uniforms: {
+          uTexA: { value: null },
+          uTexB: { value: null },
+          uSize: { value: new THREE.Vector2(1, 1) },
+          uImgA: { value: 1 },
+          uImgB: { value: 1 },
+          uMix: { value: 0 },
+          uOpacity: { value: 0 },
+          uBend: { value: 0 },
+          uRip: { value: 0 },
+          uTime: { value: 0 },
+          uDisp: { value: 0 },
+          uRadius: { value: cornerPx() },
+          uPar: { value: new THREE.Vector2(1, 0) },
+          uVid: { value: 0 },
+        },
+      });
+      const rmesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 40, 40), rmat);
+      rmesh.renderOrder = 100;
+      rmesh.visible = false;
+      scene.add(rmesh);
+      const st = { ready: false, w: 1, h: 1, y: 0, bend: 0, rip: 0, mix: 0, op: 0 };
+      let texA = null;
+      let texB = null;
+      let vtex = null;
+      let loaded = 0;
+      const load = (url, slot, imgKey) =>
+        loader.load(url, (tex) => {
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.anisotropy = 4;
+          rmat.uniforms[slot].value = tex;
+          rmat.uniforms[imgKey].value = tex.image.width / tex.image.height;
+          if (slot === "uTexB") texB = tex;
+          else texA = tex;
+          if (++loaded === 2) st.ready = true;
+        });
+      if (posterA) load(posterA, "uTexA", "uImgA");
+      if (posterB) load(posterB, "uTexB", "uImgB");
+      reelApi = {
+        state: st,
+        get ready() { return st.ready; },
+        set(o) { Object.assign(st, o); },
+        update(time) {
+          if (!st.ready) return;
+          rmesh.visible = st.op > 0.003;
+          if (!rmesh.visible) return;
+          const u = rmat.uniforms;
+          // once the film is playing, the sheet shows it instead of the still
+          const filmReady = reelVideo.readyState >= 2 && reelVideo.videoWidth > 0 && (reelVideo.currentTime > 0 || !reelVideo.paused);
+          if (filmReady) {
+            // the film is on the sheet from the start (card and full frame); the stills are only the fallback until the first frame arrives
+            if (!vtex) {
+              vtex = new THREE.VideoTexture(reelVideo);
+              vtex.colorSpace = THREE.SRGBColorSpace;
+            }
+            const ratio = reelVideo.videoWidth / reelVideo.videoHeight;
+            u.uTexA.value = vtex;
+            u.uTexB.value = vtex;
+            u.uImgA.value = ratio;
+            u.uImgB.value = ratio;
+            u.uVid.value = 1;
+          } else {
+            u.uVid.value = 0;
+            if (texA) {
+              u.uTexA.value = texA;
+              u.uImgA.value = texA.image.width / texA.image.height;
+            }
+            if (texB) {
+              u.uTexB.value = texB;
+              u.uImgB.value = texB.image.width / texB.image.height;
+            }
+          }
+          u.uSize.value.set(st.w, st.h);
+          u.uMix.value = st.mix;
+          u.uOpacity.value = st.op;
+          u.uBend.value = Math.max(0, st.bend);
+          u.uRip.value = st.rip;
+          u.uTime.value = time;
+          u.uDisp.value = Math.min(0.5, st.bend * 0.5 + st.rip * 0.35);
+          rmesh.position.set(0, -st.y, 60);
+        },
+      };
+    }
+
+    function resize() {
+      W = stage.clientWidth;
+      H = stage.clientHeight;
+      renderer.setSize(W, H, false);
+      camera.aspect = W / H;
+      camera.position.z = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
+      camera.updateProjectionMatrix();
+      items.forEach((it) => {
+        it.cw = it.el.offsetWidth || 272;
+        it.ch = it.el.offsetHeight || 352;
+        it.mesh.geometry.dispose();
+        it.mesh.geometry = new THREE.PlaneGeometry(it.cw, it.ch, 30, 40);
+        it.mat.uniforms.uSize.value.set(it.cw, it.ch);
+      });
+    }
+
+    const get = gsap.getProperty;
+    let lastY = window.scrollY;
+    let lastT = performance.now();
+    const tick = (time) => {
+      if (!visible) return;
+      // scroll speed measured every frame, so the bend relaxes by itself when you stop
+      const now = performance.now();
+      const dt = Math.max(0.001, (now - lastT) / 1000);
+      const y = window.scrollY;
+      const raw = gsap.utils.clamp(-1, 1, (y - lastY) / dt / -2400);
+      lastY = y;
+      lastT = now;
+      vel += (raw - vel) * 0.16;
+      items.forEach((it, i) => {
+        const el = it.el;
+        const op = get(el, "opacity");
+        const m = it.mesh;
+        const u = it.mat.uniforms;
+        if (!u.uTex.value || op < 0.003) {
+          m.visible = false;
+          return;
+        }
+        m.visible = true;
+        const sc = get(el, "scale");
+        const scY = get(el, "scaleY");
+        const cx = get(el, "x") + ((get(el, "xPercent") + 50) / 100) * it.cw;
+        const cy = get(el, "y") + ((get(el, "yPercent") + 50) / 100) * it.ch;
+        const st = states[i];
+        const zi = +get(el, "zIndex") || i;
+        m.renderOrder = zi;
+        m.position.set(cx, -cy, zi * 2);
+        m.rotation.set(st.rx, st.ry, (-get(el, "rotation") * Math.PI) / 180);
+        m.scale.set(sc, sc * scY, 1);
+        const dir = i % 2 ? 1 : -1;
+        // image parallax inside the print, same settings as .image-parallax (9% of the picture's height across its pass through the viewport, smoothed); only on pages that opt in
+        if (window.__glRipple) {
+          const vh = window.innerHeight;
+          const ph = it.ch * sc * scY;
+          const p = Math.max(0, Math.min(1, (vh - (cy - ph / 2)) / (vh + ph)));
+          it.par = it.par === undefined ? p : it.par + (p - it.par) * 0.12;
+          const Z = 1.1;
+          u.uPar.value.set(Z, -(it.par - 0.5) * (1 - 1 / Z));
+        } else if (u.uPar.value.x !== 1) {
+          u.uPar.value.set(1, 0);
+        }
+        u.uOpacity.value = op;
+        // the print opens out at the bottom while it arrives, and a little more while you scroll fast
+        it.v = (it.v || 0) + (vel - (it.v || 0)) * (0.1 - (i % 6) * 0.01);
+        u.uBend.value = Math.max(0, st.bend); // bend depends only on where the print is on screen
+        u.uH.value = H;
+        u.uDisp.value = Math.min(0.4, u.uBend.value * 0.5);
+      });
+      if (reelApi) reelApi.update(time);
+      renderer.render(scene, camera);
+    };
+
+    let smearTarget = 0;
+    const ro = new ResizeObserver(resize);
+    ro.observe(stage);
+    resize();
+    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting), { rootMargin: "20% 0px" });
+    io.observe(stage);
+    gsap.ticker.add(tick);
+
+    return {
+      reel: reelApi,
+      setVelocity(v) { smearTarget = v; },
+      destroy() {
+        gsap.ticker.remove(tick);
+        ro.disconnect();
+        io.disconnect();
+        renderer.dispose();
+        canvas.remove();
+      },
+    };
+  }
+
+  // ---------- 2 + 3. the pile and the showreel ----------
+  // The section is a one-screen stage pinned while you scroll. The prints rise from the bottom edge one after another,
+  // centred, and stack like a pile of cards (each newer one lower, so the tops of the older ones peek out above it).
+  // The whole pile drifts up faster than the bio text, so it covers more of the text as it grows.
+  // The last print is the showreel; it arrives like the others, then opens up to the full frame.
+  const N_PRINTS = 3; // 3 prints + the reel = a column of 4
+  const PAR = 1.08; // the stack travels slightly faster than the text, so it never looks static against it
+  const clamp01 = (v) => Math.min(1, Math.max(0, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const outCubic = (t) => 1 - Math.pow(1 - t, 3);
+  const inOut = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+  async function initBioScene() {
+    const section = document.querySelector("[data-v2-bio]");
+    if (!section) return;
+    const stage = section.querySelector("[data-v2-pile]");
+    const reel = section.querySelector("[data-v2-reel]");
+    if (!stage) return;
+    const allCards = Array.from(stage.querySelectorAll("[data-v2-card]"));
+    const cards = allCards.slice(0, N_PRINTS);
+    allCards.slice(N_PRINTS).forEach((c) => (c.style.display = "none"));
+    const textEl = document.querySelector(".home-bio .h2-home-bio, .home-bio-wrap h2");
+    const holder = stage.parentElement; // takes the negative margin, so the pin spacer stays simple
+
+    if (reduced) {
+      // calm version: no motion, prints hidden, reel in place
+      cards.forEach((c) => (c.style.display = "none"));
+      stage.style.height = "auto";
+      stage.style.overflow = "visible";
+      if (reel) {
+        reel.style.position = "relative";
+        reel.style.left = "auto";
+        reel.style.top = "auto";
+        reel.style.opacity = "1";
+        reel.style.margin = "0 auto";
+      }
+      return;
+    }
+
+    // the reel is the last card of the pile: it arrives like the others, stays at the centre while they leave, then opens to the showreel frame
+    if (reel && getComputedStyle(stage).position === "static") stage.style.position = "relative";
+
+    // WebGL paper layer; the DOM cards stay as invisible layout drivers (and the fallback if WebGL fails)
+    let gl = null;
+    const states = cards.map(() => ({ bend: 0, rx: 0, ry: 0 }));
+    // start WebGL (and download the pictures) only when the section is a couple of screens away
+    new Promise((resolve) => {
+      const kick = async () => {
+        try {
+          gl = await createPaperGL(stage, cards, states, reel ? reel.querySelector("video") : null);
+        } catch (e) {
+          console.warn("home-v2: WebGL paper unavailable, using flat cards", e);
+          stage.classList.add("v2-flat");
+        }
+        resolve();
+      };
+      const io = new IntersectionObserver(
+        ([en]) => {
+          if (en.isIntersecting) {
+            io.disconnect();
+            kick();
+          }
+        },
+        { rootMargin: "250% 0px" }
+      );
+      io.observe(stage);
+    });
+
+    const mm = gsap.matchMedia();
+    mm.add({ desktop: "(min-width: 768px)", mobile: "(max-width: 767px)" }, (ctx) => {
+      const mobile = ctx.conditions.mobile;
+      let pin = null;
+      let apply = () => {};
+      let target = 0;
+      let cur = 0;
+      let lastW = 0;
+      let lastH = 0;
+      let tickFn = null;
+
+      function teardown() {
+        if (pin) pin.kill(true);
+        pin = null;
+        if (tickFn) gsap.ticker.remove(tickFn);
+        tickFn = null;
+        states.forEach((st) => ((st.bend = 0), (st.rx = 0), (st.ry = 0)));
+        holder.style.marginTop = "0px";
+      }
+
+      function build() {
+        teardown();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        lastW = vw;
+        lastH = vh;
+        stage.style.height = vh + "px";
+
+        // --- same-size portrait prints, centred; each newer one sits 8px lower than the one before, so a thin edge of the older one shows above it
+        const w = mobile ? Math.min(vw * 0.72, 300) : Math.min(vw * 0.26, 390);
+        const h = w * 1.25;
+        const GAP = 8;
+        cards.forEach((card) => {
+          card.style.width = Math.round(w) + "px";
+          card.style.height = Math.round(h) + "px";
+        });
+        gsap.set(cards, { xPercent: -50, yPercent: -50, x: 0, autoAlpha: 0, force3D: true });
+
+        // the pin starts early: the bottom of the bio text is ~85% down the screen, and the first print sits right under it (it is part of the page before the pin starts)
+        const textH = textEl ? textEl.getBoundingClientRect().height : 0;
+        const fs = textEl ? parseFloat(getComputedStyle(textEl).fontSize) || 40 : 40;
+        const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
+        const top0s = X * vh + textH - fs * 0.7;
+        const n = cards.length + (reel ? 1 : 0);
+        // the cards form a simple vertical column (like a flex box, GAP between them); the column rises with the scroll and each card pushes the one above it up and out
+        // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
+        // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
+        // phase A ends when the reel (last in the column) reaches the centre of the screen
+        const RISE_A = Math.max(0.3 * vh, top0s + (n - 1) * (h + GAP) + h / 2 - vh / 2);
+        const DA = RISE_A / (PAR * vh);
+        const DB = mobile ? 0.65 : 0.8;
+        const D = vh * (DA + DB);
+        const fA = DA / (DA + DB);
+        const yFromC = vh + 30 + h / 2 - vh / 2; // centre offset of a print waiting just below the screen
+
+        // the bend is a function of where the print is on screen: full at the bottom edge, nothing from the middle upwards
+        const bendAt = (cy) => {
+          const c0 = 0.58 * vh;
+          const c1 = vh + 30 + h / 2;
+          const t = clamp01((cy - c0) / (c1 - c0));
+          return 1.25 * t * t * (3 - 2 * t);
+        };
+
+        // --- the reel: a portrait card like the others (centre crop of the film), then it opens to the full frame
+        let ss = 1;
+        let cropX = 0;
+        let cropY = 0;
+        let showing = false;
+        let reelRoot = null;
+        let reelBtn = null;
+        let posterImg = null;
+        let reelVid = null;
+        let reelW = 1;
+        let reelH = 1;
+        if (reel) {
+          const W = Math.max(1, reel.offsetWidth);
+          const H = Math.max(1, reel.offsetHeight);
+          reelW = W;
+          reelH = H;
+          reelVid = reel.querySelector("video");
+          if (reelVid) {
+            reelVid.preload = "auto";
+            // WebGL can only read the film if the CDN answers with CORS headers and the element asks for them
+            if (reelVid.crossOrigin !== "anonymous") {
+              reelVid.crossOrigin = "anonymous";
+              reelVid.load();
+            }
+            const btn0 = reel.querySelector("[data-showreel-toggle]");
+            if (btn0 && !btn0.dataset.v2Bound) {
+              btn0.dataset.v2Bound = "1";
+              // runs after the site's own click handler: remember if the visitor paused it on purpose
+              btn0.addEventListener("click", () => (reelVid.dataset.userPaused = reelVid.paused ? "1" : "0"));
+            }
+          }
+          ss = Math.max(h / H, w / W);
+          cropX = ((1 - Math.min(1, w / (W * ss))) / 2) * 100;
+          cropY = ((1 - Math.min(1, h / (H * ss))) / 2) * 100;
+          reel.style.top = "50%";
+          gsap.set(reel, { xPercent: -50, yPercent: -50, x: 0, y: 0, autoAlpha: 0, force3D: true, zIndex: 20 });
+          reelRoot = reel.querySelector("[data-showreel]");
+          reelBtn = reelRoot && reelRoot.querySelector("[data-showreel-toggle]");
+          if (reelBtn) gsap.set(reelBtn, { autoAlpha: 0 });
+          if (reelRoot) reelRoot.dataset.gate = "closed";
+          // portrait poster laid over the film, sized to exactly the visible card window
+          const vid = reel.querySelector("video");
+          const posterUrl = vid && (vid.dataset.posterMobile || vid.dataset.posterDesktop);
+          if (reelRoot && posterUrl) {
+            posterImg = reelRoot.querySelector("[data-v2-reel-poster]");
+            if (!posterImg) {
+              posterImg = document.createElement("img");
+              posterImg.setAttribute("data-v2-reel-poster", "");
+              posterImg.alt = "";
+              posterImg.src = posterUrl;
+              reelRoot.appendChild(posterImg);
+            }
+            Object.assign(posterImg.style, {
+              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)",
+              objectFit: "cover", pointerEvents: "none", zIndex: "1",
+              width: Math.round(w / ss) + "px", height: Math.round(h / ss) + "px",
+            });
+            if (getComputedStyle(reelRoot).position === "static") reelRoot.style.position = "relative";
+          }
+        }
+
+        apply = (p) => {
+          const pa = clamp01(p / fA);
+          const pb = clamp01((p - fA) / (1 - fA));
+          const top0 = top0s - PAR * D * p; // the pile always travels with the text, a touch faster
+          const slotY = (k) => top0 + k * (h + GAP) + h / 2 - vh / 2;
+          const onScreen = (y) => vh / 2 + y - h / 2 < vh + 40 && vh / 2 + y + h / 2 > -40;
+          cards.forEach((card, k) => {
+            const y = slotY(k);
+            gsap.set(card, { y, autoAlpha: onScreen(y) ? 1 : 0, zIndex: k + 1 });
+            const b = bendAt(vh / 2 + y);
+            states[k].bend = b;
+            states[k].rx = (0.2 * b) / 1.25;
+            states[k].ry = 0;
+          });
+          if (reel) {
+            const k = cards.length;
+            const x2 = inOut(clamp01(pb / 0.7)); // starts the moment the pile is centred, fully open a little before the pin ends
+            const y = slotY(k) * (1 - x2); // it travels with the column exactly; as it opens it drifts to the centre of the screen
+            const sc = lerp(ss, 1, x2);
+            const cx = lerp(cropX, 0, x2).toFixed(2);
+            const cy = lerp(cropY, 0, x2).toFixed(2);
+            gsap.set(reel, {
+              y,
+              scale: sc,
+              autoAlpha: onScreen(y) ? 1 : 0,
+              clipPath: `inset(${cy}% ${cx}% ${cy}% ${cx}% round ${(cornerPx() / sc).toFixed(2)}px)`,
+            });
+            // in WebGL the sheet is drawn by the paper layer (bend while low on the screen, bend + ripple while it opens);
+            // the DOM reel stays only for the play button and the video element it reads from
+            const glReel = gl && gl.reel && gl.reel.ready ? gl.reel : null;
+            if (glReel) {
+              const mixv = clamp01((x2 - 0.2) / 0.5);
+              glReel.set({
+                w: lerp(w, reelW, x2),
+                h: lerp(h, reelH, x2),
+                y: y,
+                bend: Math.max(bendAt(vh / 2 + y), 0.3 * Math.sin(Math.PI * x2)),
+                rip: Math.sin(Math.PI * x2),
+                mix: mixv * mixv * (3 - 2 * mixv),
+                op: onScreen(y) ? 1 : 0,
+              });
+            }
+            if (reelVid) {
+              reelVid.style.opacity = glReel ? "0" : "";
+              // the film is already running when the card shows up (unless the visitor paused it)
+              if (glReel && onScreen(y) && reelVid.paused && reelVid.dataset.userPaused !== "1") reelVid.play().catch(() => {});
+            }
+            // the portrait poster overlay is only the fallback when WebGL is not available
+            if (posterImg) posterImg.style.opacity = glReel ? "0" : String(1 - clamp01(x2 / 0.4));
+            // the video only plays once the reel has opened up into the showreel frame
+            const open = x2 >= (showing ? 0.75 : 0.92);
+            if (open !== showing) {
+              showing = open;
+              if (reelBtn) gsap.to(reelBtn, { autoAlpha: open ? 1 : 0, duration: 0.5, ease: "power2.out", overwrite: true });
+              if (reelRoot) {
+                reelRoot.dataset.gate = open ? "open" : "closed";
+                reelRoot.dispatchEvent(new Event("showreelgate"));
+              }
+            }
+          }
+        };
+
+        // --- the pin starts when the bio text is X down the screen; the text itself scrolls at the normal speed
+        holder.style.marginTop = "0px";
+        const stageTop = stage.getBoundingClientRect().top + window.scrollY;
+        const textTop = textEl ? textEl.getBoundingClientRect().top + window.scrollY : stageTop;
+        holder.style.marginTop = Math.round(textTop - X * vh - stageTop) + "px";
+
+        pin = ScrollTrigger.create({
+          trigger: stage,
+          start: "top top",
+          end: () => "+=" + D,
+          pin: true,
+          pinSpacing: true,
+          anticipatePin: 1,
+          invalidateOnRefresh: true,
+          onUpdate: (self) => (target = self.progress),
+        });
+        ScrollTrigger.refresh();
+        cur = target = pin.progress;
+        apply(cur);
+        // a light smoothing on top of the scroll, so quick flicks still glide
+        tickFn = () => {
+          if (Math.abs(target - cur) > 0.0002) {
+            cur += (target - cur) * 0.16;
+            apply(cur);
+          } else if (cur !== target) {
+            cur = target;
+            apply(cur);
+          }
+        };
+        gsap.ticker.add(tickFn);
+      }
+
+      build();
+      let rt;
+      const onResize = () => {
+        clearTimeout(rt);
+        rt = setTimeout(() => {
+          const dw = Math.abs(window.innerWidth - lastW);
+          const dh = Math.abs(window.innerHeight - lastH);
+          // ignore the mobile address bar growing and shrinking
+          if (dw > 2 || dh > lastH * 0.15) build();
+        }, 250);
+      };
+      window.addEventListener("resize", onResize);
+      // fonts and images change the height of the text above, so lay the pile out again once they settle
+      window.addEventListener("load", build, { once: true });
+      let lastTextH = textEl ? textEl.offsetHeight : 0;
+      const textRO = textEl
+        ? new ResizeObserver(() => {
+            if (Math.abs(textEl.offsetHeight - lastTextH) > 2) {
+              lastTextH = textEl.offsetHeight;
+              clearTimeout(rt);
+              rt = setTimeout(build, 200);
+            }
+          })
+        : null;
+      if (textRO) textRO.observe(textEl);
+
+      return () => {
+        window.removeEventListener("resize", onResize);
+        window.removeEventListener("load", build);
+        if (textRO) textRO.disconnect();
+        teardown();
+        gsap.set(cards, { clearProps: "all" });
+        if (reel) gsap.set(reel, { clearProps: "all" });
+        stage.style.height = "";
+      };
+    });
+  }
+
+  // Project card hover. The Webflow hover interaction was built on the original Home and points at that page's
+  // element ids, so on a duplicated page it finds nothing. Same animation here: the arrow button scales 0 -> 1
+  // (0.3s) and the picture scales 1 -> 1.05 (0.2s), reversing on mouse leave.
+  function initProjectHover() {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    document.querySelectorAll(".home-projects_project-1, .home-projects_project-2").forEach((card) => {
+      const arrow = card.querySelector(".home-projects_button-icon");
+      const imgs = card.querySelectorAll("img.image-parallax");
+      if (arrow) gsap.set(arrow, { scale: 0, transformOrigin: "50% 50%" });
+      card.addEventListener("mouseenter", () => {
+        if (arrow) gsap.to(arrow, { scale: 1, duration: 0.3, ease: "power2.out", overwrite: true });
+        if (imgs.length) gsap.to(imgs, { scale: 1.05, duration: 0.2, ease: "power1.out", overwrite: "auto" });
+      });
+      card.addEventListener("mouseleave", () => {
+        if (arrow) gsap.to(arrow, { scale: 0, duration: 0.25, ease: "power2.in", overwrite: true });
+        if (imgs.length) gsap.to(imgs, { scale: 1, duration: 0.3, ease: "power2.out", overwrite: "auto" });
+      });
+    });
+  }
+
+  // The original Home had a Mouse-X interaction (legacy Webflow, can't be copied to new pages): the two project
+  // cards trade width with the cursor, 60/40 when the mouse is at the left edge of the row and 40/60 at the right,
+  // resting at 50/50, heavily smoothed. Same behaviour here.
+  function initProjectWidths() {
+    if (!window.matchMedia("(hover: hover)").matches) return;
+    const row = document.querySelector(".home-projects_container .home-projects, .home-projects");
+    if (!row) return;
+    const c1 = row.querySelector(".home-projects_project-1");
+    const c2 = row.querySelector(".home-projects_project-2");
+    if (!c1 || !c2) return;
+    let target = 50;
+    let cur = 50;
+    let on = false;
+    const sideBySide = () => Math.abs(c1.getBoundingClientRect().top - c2.getBoundingClientRect().top) < 4;
+    row.addEventListener("mousemove", (e) => {
+      if (!sideBySide()) return;
+      const r = row.getBoundingClientRect();
+      target = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
+      on = true;
+    });
+    row.addEventListener("mouseleave", () => { target = 50; });
+    gsap.ticker.add((t, dt) => {
+      if (!on) return;
+      const k = 1 - Math.pow(0.93, (dt || 16.7) / 16.7); // smoothing 93 as in the original
+      cur += (target - cur) * k;
+      if (!sideBySide()) { c1.style.width = ""; c2.style.width = ""; on = false; return; }
+      const w1 = 60 - cur * 0.2; // mouse 0% -> 60 / 40, mouse 100% -> 40 / 60
+      c1.style.width = w1 + "%";
+      c2.style.width = 100 - w1 + "%";
+      if (Math.abs(target - cur) < 0.01 && target === 50) { c1.style.width = "50%"; c2.style.width = "50%"; on = false; cur = 50; }
+    });
+  }
+
+  function start() {
+    try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); }
+    try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
+    try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
+    try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
+    ScrollTrigger.refresh();
+  }
+
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start, { once: true });
+})();
