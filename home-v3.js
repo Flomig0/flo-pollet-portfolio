@@ -63,7 +63,7 @@
       ".v2-hero [data-v2-title]{text-align:center;transform-origin:50% 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
       "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
       // the showreel box follows the frame we size in JS (its own 16:9 / 4:5 ratio would leave the pause button short of the bottom)
-      "[data-v2-reel] .showreel{height:100%;aspect-ratio:auto}" +
+      "[data-v2-reel]>.w-embed{height:100%}[data-v2-reel] .showreel{height:100%;aspect-ratio:auto}" +
       ".v2-logo{color:inherit;pointer-events:none}" +
       ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
       ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}" +
@@ -671,6 +671,7 @@
       let lastW = 0;
       let lastH = 0;
       let tickFn = null;
+      let lastTextTop = null;
 
       function teardown() {
         if (pin) pin.kill(true);
@@ -869,6 +870,7 @@
         const stageTop = stage.getBoundingClientRect().top + window.scrollY;
         const textTop = textEl ? textEl.getBoundingClientRect().top + window.scrollY : stageTop;
         holder.style.marginTop = Math.round(textTop - X * vh - stageTop) + "px";
+        lastTextTop = textTop;
 
         pin = ScrollTrigger.create({
           trigger: stage,
@@ -921,11 +923,18 @@
           })
         : null;
       if (textRO) textRO.observe(textEl);
+      // the hero grows and settles during the intro and moves the text; lay the pile out again if the text ends up somewhere else (only before the pin starts)
+      const posTimer = setInterval(() => {
+        if (!textEl || lastTextTop === null) return;
+        const top = textEl.getBoundingClientRect().top + window.scrollY;
+        if (Math.abs(top - lastTextTop) > 2 && (!pin || window.scrollY < pin.start - 5)) build();
+      }, 400);
 
       return () => {
         window.removeEventListener("resize", onResize);
         window.removeEventListener("load", build);
         if (textRO) textRO.disconnect();
+        clearInterval(posTimer);
         teardown();
         gsap.set(cards, { clearProps: "all" });
         if (reel) gsap.set(reel, { clearProps: "all" });
