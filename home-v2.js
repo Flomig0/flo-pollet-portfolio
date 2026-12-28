@@ -114,7 +114,6 @@
       }
     };
     let locked = true;
-    htmlEl.setAttribute("data-lenis-prevent", "");
     window.addEventListener("wheel", stopInput, { passive: false });
     window.addEventListener("touchmove", stopInput, { passive: false });
     window.addEventListener("keydown", stopKeys);
@@ -122,7 +121,6 @@
     const unlock = () => {
       if (!locked) return;
       locked = false;
-      htmlEl.removeAttribute("data-lenis-prevent");
       window.removeEventListener("wheel", stopInput);
       window.removeEventListener("touchmove", stopInput);
       window.removeEventListener("keydown", stopKeys);
