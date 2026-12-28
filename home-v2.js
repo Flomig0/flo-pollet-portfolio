@@ -46,6 +46,7 @@
     document.body.classList.add("v2-hero");
     const css = document.createElement("style");
     css.textContent =
+      ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
       ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)));align-items:flex-end}" +
       ".v2-hero .v2-header-container{position:relative;width:100%}" +
       ".v2-hero [data-v2-title]{transform-origin:0 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +

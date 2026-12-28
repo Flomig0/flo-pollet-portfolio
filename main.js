@@ -1253,6 +1253,7 @@ async function initLiquidGlassCarousel() {
     const growMode = v2Hero && introMode;
     if (v2Hero) {
       wrapper.style.height = "var(--v2-car-h, var(--v2-car-final, 492px))";
+      wrapper.style.transition = "none";
       mount.style.cssText += ";position:absolute;left:0;bottom:0;top:auto;width:100%;height:var(--v2-car-final, 492px)";
     }
     const introState = { p: introMode ? 0 : 1 };
