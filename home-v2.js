@@ -393,22 +393,21 @@
         });
         gsap.set(cards, { xPercent: -50, yPercent: -50, x: 0, autoAlpha: 0, force3D: true });
 
-        // scroll length: A = the prints arrive, B = the pile leaves and the reel opens (shorter on small screens)
-        const DA = mobile ? 0.85 : 1.15;
-        const DB = mobile ? 0.8 : 1.0;
-        const D = vh * (DA + DB);
-        const fA = DA / (DA + DB);
-        const n = cards.length + (reel ? 1 : 0);
-        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [0, 0.18] : [0.14 + (k - 1) * 0.13, 0.34 + (k - 1) * 0.13]));
-
-        // the pin starts early: the bottom of the bio text is ~85% down the screen, and the first print comes up right under it
+        // the pin starts early: the bottom of the bio text is ~85% down the screen, and the first print sits right under it (it is part of the page before the pin starts)
         const textH = textEl ? textEl.getBoundingClientRect().height : 0;
         const fs = textEl ? parseFloat(getComputedStyle(textEl).fontSize) || 40 : 40;
         const X = Math.min(0.6, Math.max(0.1, (0.85 * vh - textH) / vh));
         const top0s = X * vh + textH - fs * 0.7;
-        const RISE = 0.45 * DA * vh; // the pile drifts up more slowly than the text, so it never looks static against it
+        const n = cards.length + (reel ? 1 : 0);
+        const win = Array.from({ length: n }, (_, k) => (k === 0 ? [-1, 0] : [0.1 + (k - 1) * 0.125, 0.3 + (k - 1) * 0.125]));
+        // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
+        // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
+        const RISE_A = Math.max(0.3 * vh, top0s + (n - 1) * GAP + h / 2 - vh / 2);
+        const DA = RISE_A / (PAR * vh);
+        const DB = mobile ? 0.75 : 0.9;
+        const D = vh * (DA + DB);
+        const fA = DA / (DA + DB);
         const yFromC = vh + 30 + h / 2 - vh / 2; // centre offset of a print waiting just below the screen
-        const SHIFT = vh * 1.15;
 
         // the bend is a function of where the print is on screen: full at the bottom edge, nothing from the middle upwards
         const bendAt = (cy) => {
@@ -425,6 +424,7 @@
         let showing = false;
         let reelRoot = null;
         let reelBtn = null;
+        let posterImg = null;
         if (reel) {
           const W = Math.max(1, reel.offsetWidth);
           const H = Math.max(1, reel.offsetHeight);
@@ -437,18 +437,36 @@
           reelBtn = reelRoot && reelRoot.querySelector("[data-showreel-toggle]");
           if (reelBtn) gsap.set(reelBtn, { autoAlpha: 0 });
           if (reelRoot) reelRoot.dataset.gate = "closed";
+          // portrait poster laid over the film, sized to exactly the visible card window
+          const vid = reel.querySelector("video");
+          const posterUrl = vid && (vid.dataset.posterMobile || vid.dataset.posterDesktop);
+          if (reelRoot && posterUrl) {
+            posterImg = reelRoot.querySelector("[data-v2-reel-poster]");
+            if (!posterImg) {
+              posterImg = document.createElement("img");
+              posterImg.setAttribute("data-v2-reel-poster", "");
+              posterImg.alt = "";
+              posterImg.src = posterUrl;
+              reelRoot.appendChild(posterImg);
+            }
+            Object.assign(posterImg.style, {
+              position: "absolute", left: "50%", top: "50%", transform: "translate(-50%,-50%)",
+              objectFit: "cover", pointerEvents: "none", zIndex: "1",
+              width: Math.round(w / ss) + "px", height: Math.round(h / ss) + "px",
+            });
+            if (getComputedStyle(reelRoot).position === "static") reelRoot.style.position = "relative";
+          }
         }
 
         apply = (p) => {
           const pa = clamp01(p / fA);
           const pb = clamp01((p - fA) / (1 - fA));
-          const move = inOut(clamp01(pb / 0.5));
-          const top0 = top0s - RISE * pa;
+          const top0 = top0s - PAR * D * p;
           const slotY = (k) => top0 + k * GAP + h / 2 - vh / 2;
+          const arrive = (k) => outCubic(clamp01((pa - win[k][0]) / (win[k][1] - win[k][0])));
           cards.forEach((card, k) => {
-            const t = clamp01((pa - win[k][0]) / (win[k][1] - win[k][0]));
-            const y = lerp(yFromC, slotY(k), outCubic(t)) - move * SHIFT;
-            gsap.set(card, { y, autoAlpha: t > 0 ? 1 : 0, zIndex: k + 1 });
+            const y = lerp(yFromC, slotY(k), arrive(k));
+            gsap.set(card, { y, autoAlpha: pa > win[k][0] ? 1 : 0, zIndex: k + 1 });
             const b = bendAt(vh / 2 + y);
             states[k].bend = b;
             states[k].rx = (0.2 * b) / 1.25;
@@ -456,18 +474,19 @@
           });
           if (reel) {
             const k = cards.length;
-            const t = clamp01((pa - win[k][0]) / (win[k][1] - win[k][0]));
-            const yArr = lerp(yFromC, slotY(k), outCubic(t));
-            const x2 = inOut(clamp01((pb - 0.45) / 0.55));
+            const y = Math.max(0, lerp(yFromC, slotY(k), arrive(k))); // rides up with the pile until it reaches the centre, then stays there
+            const x2 = inOut(clamp01((pb - 0.2) / 0.8));
             const sc = lerp(ss, 1, x2);
             const cx = lerp(cropX, 0, x2).toFixed(2);
             const cy = lerp(cropY, 0, x2).toFixed(2);
             gsap.set(reel, {
-              y: lerp(yArr, 0, move),
+              y,
               scale: sc,
-              autoAlpha: t > 0 ? 1 : 0,
+              autoAlpha: pa > win[k][0] ? 1 : 0,
               clipPath: `inset(${cy}% ${cx}% ${cy}% ${cx}% round ${(cornerPx() / sc).toFixed(2)}px)`,
             });
+            // the portrait poster is what you see in the pile; it gives way to the film frame as the reel opens
+            if (posterImg) posterImg.style.opacity = String(1 - clamp01(x2 / 0.4));
             // the video only plays once the reel has opened up into the showreel frame
             const open = x2 >= (showing ? 0.75 : 0.92);
             if (open !== showing) {
