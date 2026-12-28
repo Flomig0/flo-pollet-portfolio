@@ -78,7 +78,7 @@
   // feel: the new one (prints flat at rest, bending with scroll speed, timed entrance). Add ?feel=old to see the previous scrubbed version.
   const FEEL_OLD = /[?&]feel=old/.test(location.search);
   // how much, and which way, each print answers to scroll speed (sign = direction of the bend)
-  const AMP = [1, -0.85, 0.95, -1, 0.8, -0.9];
+  const AMP = [1, -0.85, 0.95, -1, 0.8, -0.9, 0.9, -0.8, 1, -0.95, 0.85];
 
   // ---------- paper in WebGL ----------
   // Each print is a subdivided plane in a real perspective scene. The vertex shader rolls it around a
@@ -307,15 +307,20 @@
     textBottom: 490, // where the bio text ends in the frame
     // the prints follow a curve: down the right side, then sweeping left along the bottom (cubic bezier, frame px)
     path: [[1607, 423], [1780, 860], [1250, 1190], [290, 1130]],
-    ts: [0, 0.2, 0.38, 0.54, 0.7, 0.85],
+    ts: [0, 0.09, 0.18, 0.27, 0.36, 0.45, 0.54, 0.63, 0.72, 0.81, 0.9],
     // width, height, rotation of each print (the reel is the end of the curve)
     items: [
-      [450, 563, 7], //  1 portrait 4:5
-      [390, 390, -6], // 2 square
-      [420, 315, 6.5], // 3 landscape 4:3
-      [332, 415, -3], // 4 portrait 4:5
-      [426, 284, -13], // 5 landscape 3:2
-      [330, 412, 7], //  6 portrait 4:5
+      [340, 425, 7], //  1 portrait 4:5
+      [300, 300, -6], // 2 square
+      [330, 248, 6.5], // 3 landscape 4:3
+      [250, 312, -3], // 4 portrait 4:5
+      [340, 227, -13], // 5 landscape 3:2
+      [260, 325, 7], //  6 portrait 4:5
+      [300, 225, -5], // 7 landscape 4:3
+      [240, 300, 5], //  8 portrait 4:5
+      [320, 213, -8], // 9 landscape 3:2
+      [250, 312, 4], // 10 portrait 4:5
+      [280, 280, -6], // 11 square
     ],
     reel: [535, 334, 0], // landscape 16:10, no rotation
   };
@@ -323,16 +328,21 @@
     W: 400,
     textBottom: 270,
     shift: 70, // start lower so the text stays readable
-    size: 0.8, // smaller prints on small screens
+    size: 1,
     items: [
-      [135, 300, 228, 228, 4.5],
-      [230, 415, 190, 190, -6],
-      [285, 520, 228, 171, 4],
-      [125, 690, 175, 219, -2],
-      [240, 630, 215, 143, -10],
-      [245, 850, 195, 244, 9],
+      [120, 300, 170, 170, 4.5],
+      [245, 370, 140, 175, -6],
+      [300, 470, 160, 120, 4],
+      [110, 520, 130, 163, -2],
+      [210, 600, 150, 100, -10],
+      [300, 690, 130, 163, 6],
+      [100, 730, 150, 113, -5],
+      [215, 800, 125, 156, 7],
+      [305, 880, 140, 93, -6],
+      [110, 925, 130, 130, 4],
+      [235, 990, 140, 175, -4],
     ],
-    reel: [130, 970, 240, 150, 0],
+    reel: [130, 1120, 240, 150, 0],
   };
   // how each print rolls up when it arrives: [bend, tilt forward, tilt sideways, extra rotation in deg]; varied per print
   const BENDS = [
@@ -342,6 +352,11 @@
     [-0.8, 0.2, 0.45, -9],
     [0.6, -0.25, 0.35, 8],
     [-0.7, 0.3, -0.4, -7],
+    [0.75, -0.2, 0.4, 8],
+    [-0.6, 0.25, -0.35, -9],
+    [0.8, 0.2, 0.4, 7],
+    [-0.75, -0.3, 0.35, -8],
+    [0.65, 0.3, -0.4, 9],
   ];
   const bezier = (p, t) => {
     const u = 1 - t;
