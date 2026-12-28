@@ -589,7 +589,20 @@
           reelW = W;
           reelH = H;
           reelVid = reel.querySelector("video");
-          if (reelVid) reelVid.preload = "auto";
+          if (reelVid) {
+            reelVid.preload = "auto";
+            // WebGL can only read the film if the CDN answers with CORS headers and the element asks for them
+            if (reelVid.crossOrigin !== "anonymous") {
+              reelVid.crossOrigin = "anonymous";
+              reelVid.load();
+            }
+            const btn0 = reel.querySelector("[data-showreel-toggle]");
+            if (btn0 && !btn0.dataset.v2Bound) {
+              btn0.dataset.v2Bound = "1";
+              // runs after the site's own click handler: remember if the visitor paused it on purpose
+              btn0.addEventListener("click", () => (reelVid.dataset.userPaused = reelVid.paused ? "1" : "0"));
+            }
+          }
           ss = Math.max(h / H, w / W);
           cropX = ((1 - Math.min(1, w / (W * ss))) / 2) * 100;
           cropY = ((1 - Math.min(1, h / (H * ss))) / 2) * 100;
@@ -662,7 +675,11 @@
                 op: pa > win[k][0] ? 1 : 0,
               });
             }
-            if (reelVid) reelVid.style.opacity = glReel ? "0" : "";
+            if (reelVid) {
+              reelVid.style.opacity = glReel ? "0" : "";
+              // the film is already running when the card shows up (unless the visitor paused it)
+              if (glReel && pa > win[k][0] && reelVid.paused && reelVid.dataset.userPaused !== "1") reelVid.play().catch(() => {});
+            }
             // the portrait poster overlay is only the fallback when WebGL is not available
             if (posterImg) posterImg.style.opacity = glReel ? "0" : String(1 - clamp01(x2 / 0.4));
             // the video only plays once the reel has opened up into the showreel frame
