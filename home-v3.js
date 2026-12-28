@@ -488,7 +488,8 @@
           u.uRip.value = st.rip;
           u.uTime.value = time;
           u.uDisp.value = Math.min(0.5, st.bend * 0.5 + st.rip * 0.35);
-          rmesh.position.set(0, -st.y, 60);
+          // z = 0: any distance toward the camera magnifies the sheet around the screen centre, which pushed the full frame through its padding and its top edge up over the print above
+          rmesh.position.set(0, -st.y, 0);
         },
       };
     }
