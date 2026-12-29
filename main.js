@@ -1023,11 +1023,12 @@ async function initLiquidGlassCarousel() {
       const cap = Math.round(panelH * Math.min(window.devicePixelRatio || 1, 2) * textureDetail);
       const height = image.naturalHeight || image.height;
       const width = image.naturalWidth || image.width;
-      if (!height || height <= cap) return image;
+      if (!height || cap < 16 || height <= cap) return image; // panelH not measured yet (cap 0) would make an empty canvas
       const scaled = document.createElement("canvas");
       scaled.width = Math.max(1, Math.round(width * (cap / height)));
       scaled.height = cap;
       const ctx = scaled.getContext("2d");
+      if (!ctx) return image; // mobile Safari can run out of canvas memory, the full picture still works
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(image, 0, 0, scaled.width, scaled.height);
       return scaled;
@@ -1056,6 +1057,9 @@ async function initLiquidGlassCarousel() {
     function adoptTexture(source, tryNo = 0) {
       const image = source.image;
       if (!image || source.tex) return;
+      source.busyAt = performance.now();
+      source.tryNo = tryNo;
+      measurePanel();
       const baseUrl = pickImageUrl(image).replace(/([?&])cors=\d+/, "");
       if (!baseUrl) {
         if (tryNo < 12) setTimeout(() => adoptTexture(source, tryNo + 1), 300);
@@ -1064,6 +1068,7 @@ async function initLiquidGlassCarousel() {
       const url = withTry(baseUrl, tryNo % 5);
       loader.load(url, (tex) => {
         if (source.tex) { tex.dispose(); return; }
+        try {
         source.aspect = tex.image.width / tex.image.height;
         measurePanel();
         tex.image = fitToPanel(tex.image);
@@ -1079,6 +1084,11 @@ async function initLiquidGlassCarousel() {
         if (!userInteracted) {
           scroll = centerForIndex(0);
           target = scroll;
+        }
+        } catch (err) {
+          console.warn("Glass Carousel: texture setup failed", err);
+          source.tex = null;
+          if (tryNo < 8) setTimeout(() => adoptTexture(source, tryNo + 1), 500);
         }
       }, undefined, () => {
         console.warn("Glass Carousel: image failed to load", url);
@@ -1394,7 +1404,8 @@ async function initLiquidGlassCarousel() {
     function applyGrowVars() {
       const root = document.documentElement;
       if (!growMode || introState.p >= 1) {
-        root.style.removeProperty("--v2-car-h");
+        // the page head holds the strip height as the starting value, so the end state is set explicitly
+        root.style.setProperty("--v2-car-h", "var(--v2-car-final, 492px)");
         root.style.removeProperty("--v2-grow");
         return;
       }
@@ -1928,6 +1939,15 @@ async function initLiquidGlassCarousel() {
     if (v2Hero) onResize();
     wrapper.setAttribute("data-glass-carousel", "canvas");
     bindTextures();
+    // watchdog: a picture that has neither loaded nor failed after a while (a stalled request) is asked for again, so no card stays grey
+    let watchRuns = 0;
+    const watchdog = setInterval(() => {
+      if (++watchRuns > 24) { clearInterval(watchdog); return; }
+      const now = performance.now();
+      sources.forEach((src) => {
+        if (src.image && !src.tex && now - (src.busyAt || 0) > 5000) adoptTexture(src, (src.tryNo || 0) + 1);
+      });
+    }, 2500);
     showActive(0);
     applyGrowVars();
     tick();
