@@ -1034,33 +1034,38 @@ async function initLiquidGlassCarousel() {
     }
 
     // Mobile Safari can keep the picture it fetched for the <img> (no CORS headers) and then refuse the CORS request WebGL needs for the
-    // very same URL, mostly on reloads. Retrying with a different query string forces a fresh CORS request; a picture that failed
-    // outright is also retried instead of leaving a grey card.
+    // very same URL, mostly on reloads. Retrying with a different query string forces a fresh CORS request.
     const withTry = (url, n) => (n ? url + (url.includes("?") ? "&" : "?") + "cors=" + n : url);
+
+    // The texture is loaded straight from the picture's URL; it never waits for the <img> itself. Webflow marks the pictures lazy, and once the
+    // list is clipped to 1px for the canvas, a lazy picture can simply never load: that left cards grey.
+    function pickImageUrl(image) {
+      const set = (image.getAttribute("srcset") || "")
+        .split(",")
+        .map((p) => p.trim().split(/\s+/))
+        .filter((p) => p[0] && /w$/.test(p[1] || ""))
+        .map((p) => ({ url: p[0], w: parseInt(p[1], 10) }))
+        .sort((a, b) => a.w - b.w);
+      if (set.length) {
+        const want = panelH * Math.min(window.devicePixelRatio || 1, 2) * textureDetail * 1.6;
+        return (set.find((c) => c.w >= want) || set[set.length - 1]).url;
+      }
+      return image.currentSrc || image.getAttribute("src") || image.src || "";
+    }
 
     function adoptTexture(source, tryNo = 0) {
       const image = source.image;
-      if (source.tex) return;
-      if (!image || !image.naturalWidth || !image.naturalHeight) {
-        if (image && tryNo < 4) {
-          // the <img> itself did not load (network hiccup): load it again, then continue
-          setTimeout(() => {
-            const base = (image.currentSrc || image.src || "").replace(/([?&])cors=\d+/, "");
-            if (!base) return;
-            image.addEventListener("load", () => adoptTexture(source, tryNo + 1), { once: true });
-            image.removeAttribute("srcset");
-            image.removeAttribute("sizes");
-            image.loading = "eager";
-            image.src = withTry(base, tryNo + 1);
-          }, 600 * (tryNo + 1));
-        }
+      if (!image || source.tex) return;
+      const baseUrl = pickImageUrl(image).replace(/([?&])cors=\d+/, "");
+      if (!baseUrl) {
+        if (tryNo < 12) setTimeout(() => adoptTexture(source, tryNo + 1), 300);
         return;
       }
-      source.aspect = image.naturalWidth / image.naturalHeight;
-      measurePanel();
-      const baseUrl = (image.currentSrc || image.src).replace(/([?&])cors=\d+/, "");
-      const url = withTry(baseUrl, tryNo);
+      const url = withTry(baseUrl, tryNo % 5);
       loader.load(url, (tex) => {
+        if (source.tex) { tex.dispose(); return; }
+        source.aspect = tex.image.width / tex.image.height;
+        measurePanel();
         tex.image = fitToPanel(tex.image);
         tex.minFilter = THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
@@ -1077,7 +1082,7 @@ async function initLiquidGlassCarousel() {
         }
       }, undefined, () => {
         console.warn("Glass Carousel: image failed to load", url);
-        if (tryNo < 4) setTimeout(() => adoptTexture(source, tryNo + 1), 500 * (tryNo + 1));
+        if (tryNo < 8) setTimeout(() => adoptTexture(source, tryNo + 1), 500 * Math.min(4, tryNo + 1));
       });
     }
 
@@ -1142,9 +1147,8 @@ async function initLiquidGlassCarousel() {
           return;
         }
         if (!source.image) return;
-        if (source.image.complete) adoptTexture(source);
-        else source.image.addEventListener("load", () => adoptTexture(source), { once: true });
-        source.image.addEventListener("error", () => adoptTexture(source, 1), { once: true });
+        source.image.loading = "eager";
+        adoptTexture(source);
       });
     }
 
@@ -1919,6 +1923,9 @@ async function initLiquidGlassCarousel() {
     const resizeObserver = new ResizeObserver(onResize);
     resizeObserver.observe(mount);
 
+    // the hero restyles the canvas box above, after W / H were first measured: measure again now, so the first frame is already the right size
+    // (waiting for the ResizeObserver let one frame through with the small cards in the middle of the screen)
+    if (v2Hero) onResize();
     wrapper.setAttribute("data-glass-carousel", "canvas");
     bindTextures();
     showActive(0);

@@ -88,11 +88,12 @@
     document.head.appendChild(css);
 
     const setFinal = () => {
-      const vh = window.innerHeight;
       const minH = 340;
       // phone: the carousel takes about half the screen (card 83% of the width), like the mockup; desktop 44%
-      const share = window.innerWidth >= 768 ? 0.44 : 0.486;
-      root.style.setProperty("--v2-car-final", Math.max(minH, Math.round(vh * share)) + "px");
+      // In svh (the small viewport), the same unit as the page's head CSS, so nothing changes size when this script starts
+      // or when the browser's toolbar slides away.
+      const share = window.innerWidth >= 768 ? 44 : 48.6;
+      root.style.setProperty("--v2-car-final", "max(" + minH + "px, " + share + "svh)");
     };
     setFinal();
     let rt;
