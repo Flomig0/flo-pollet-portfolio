@@ -22,6 +22,22 @@
   let introSeen = false;
   // Home V2 plays its landing animation on every visit, so there is no "seen" flag
 
+  // Texture loading that survives mobile Safari's cache: it may keep the picture it fetched for the <img> (no CORS headers) and then
+  // refuse the CORS request WebGL needs for the same URL, mostly on reloads. A retry with a different query string forces a fresh
+  // request. Up to 4 retries, with growing pauses; a card never stays grey after one failed attempt.
+  const loadTexRetry = (loader, url, ok, fail, n = 0) => {
+    const base = url.replace(/([?&])cors=\d+/, "");
+    loader.load(
+      n ? base + (base.includes("?") ? "&" : "?") + "cors=" + n : base,
+      ok,
+      undefined,
+      () => {
+        if (n < 4) setTimeout(() => loadTexRetry(loader, base, ok, fail, n + 1), 500 * (n + 1));
+        else if (fail) fail();
+      }
+    );
+  };
+
   // a stable pseudo random number per card, so the pile looks the same every time
   const rnd = (i, k) => {
     const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453;
@@ -400,7 +416,7 @@
       const img = el.querySelector("img");
       const src = img && pickSrc(img, cw0 * 1.6 * (window.devicePixelRatio > 1 ? 1.6 : 1));
       if (src) {
-        loader.load(src, (tex) => {
+        loadTexRetry(loader, src, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 4;
           mat.uniforms.uTex.value = tex;
@@ -451,7 +467,7 @@
       let vtex = null;
       let loaded = 0;
       const load = (url, slot, imgKey) =>
-        loader.load(url, (tex) => {
+        loadTexRetry(loader, url, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 4;
           rmat.uniforms[slot].value = tex;
@@ -1113,12 +1129,12 @@
         const src = img.currentSrc || img.src;
         if (!src) return;
         loading = true;
-        loader.load(src, (tex) => {
+        loadTexRetry(loader, src, (tex) => {
           tex.colorSpace = THREE.SRGBColorSpace;
           tex.anisotropy = 4;
           u.uTex.value = tex;
           u.uTexA.value = tex.image.width / tex.image.height;
-        }, undefined, () => { loading = false; });
+        }, () => { loading = false; });
       };
       ensureTex();
       let shown = false;

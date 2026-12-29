@@ -1033,12 +1033,33 @@ async function initLiquidGlassCarousel() {
       return scaled;
     }
 
-    function adoptTexture(source) {
+    // Mobile Safari can keep the picture it fetched for the <img> (no CORS headers) and then refuse the CORS request WebGL needs for the
+    // very same URL, mostly on reloads. Retrying with a different query string forces a fresh CORS request; a picture that failed
+    // outright is also retried instead of leaving a grey card.
+    const withTry = (url, n) => (n ? url + (url.includes("?") ? "&" : "?") + "cors=" + n : url);
+
+    function adoptTexture(source, tryNo = 0) {
       const image = source.image;
-      if (!image || !image.naturalWidth || !image.naturalHeight) return;
+      if (source.tex) return;
+      if (!image || !image.naturalWidth || !image.naturalHeight) {
+        if (image && tryNo < 4) {
+          // the <img> itself did not load (network hiccup): load it again, then continue
+          setTimeout(() => {
+            const base = (image.currentSrc || image.src || "").replace(/([?&])cors=\d+/, "");
+            if (!base) return;
+            image.addEventListener("load", () => adoptTexture(source, tryNo + 1), { once: true });
+            image.removeAttribute("srcset");
+            image.removeAttribute("sizes");
+            image.loading = "eager";
+            image.src = withTry(base, tryNo + 1);
+          }, 600 * (tryNo + 1));
+        }
+        return;
+      }
       source.aspect = image.naturalWidth / image.naturalHeight;
       measurePanel();
-      const url = image.currentSrc || image.src;
+      const baseUrl = (image.currentSrc || image.src).replace(/([?&])cors=\d+/, "");
+      const url = withTry(baseUrl, tryNo);
       loader.load(url, (tex) => {
         tex.image = fitToPanel(tex.image);
         tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -1056,6 +1077,7 @@ async function initLiquidGlassCarousel() {
         }
       }, undefined, () => {
         console.warn("Glass Carousel: image failed to load", url);
+        if (tryNo < 4) setTimeout(() => adoptTexture(source, tryNo + 1), 500 * (tryNo + 1));
       });
     }
 
@@ -1122,6 +1144,7 @@ async function initLiquidGlassCarousel() {
         if (!source.image) return;
         if (source.image.complete) adoptTexture(source);
         else source.image.addEventListener("load", () => adoptTexture(source), { once: true });
+        source.image.addEventListener("error", () => adoptTexture(source, 1), { once: true });
       });
     }
 
