@@ -616,9 +616,9 @@ nav.navigation[data-navigation-status="active"] .menu_cta:hover .menu_ico-b { tr
   nav.navigation .menu_cta-label { display: block; }
 
   nav.navigation .menu_inner { display: block; padding: 0; }
-  nav.navigation .menu_list { position: absolute; left: 67vw; right: 0; top: calc(7.5vw - 20px); z-index: 3; }
+  nav.navigation .menu_list { position: absolute; left: 67vw; right: 0; top: calc(7.5vw - var(--menu-pad, 20px) - var(--menu-up, 0px)); z-index: 3; }
   nav.navigation .menu_item:has([data-menu-link="contact"]) { display: block; }
-  nav.navigation .menu_link { padding: 20px 0; }
+  nav.navigation .menu_link { padding: var(--menu-pad, 20px) 0; }
   nav.navigation .menu_link.is-dim { opacity: 0.2; }
 
   nav.navigation .menu_word { position: absolute; left: 1vw; bottom: 1.4vw; font-size: 14.5vw; z-index: 1; margin: 0; }
@@ -637,3 +637,6 @@ nav.navigation[data-navigation-status="active"] .menu_cta:hover .menu_ico-b { tr
 /* home landing: the menu button waits for the third beat (home-v3.js reveals it); the animation is a safety net */
 html:has([data-v2-title]) nav.navigation .menu_cta { visibility: hidden; animation: menu-cta-fallback 0s 9s forwards; }
 @keyframes menu-cta-fallback { to { visibility: visible; } }
+
+/* the bio pile's pin spacer reaches over the hero carousel on small screens and swallowed touches meant for the carousel */
+.v2-bio_container > .pin-spacer, .v2-bio_container > .pin-spacer * { pointer-events: none; }

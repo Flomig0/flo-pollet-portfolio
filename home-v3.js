@@ -77,7 +77,7 @@
     };
     let introSeen = false;
     try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
-    if (!carousel) showCta(); else if (introSeen) setTimeout(showCta, 600);
+    if (!carousel) showCta(); // otherwise it comes in on the third beat of the landing, every visit (the landing replays each time)
 
     const css = document.createElement("style");
     css.textContent =

@@ -200,6 +200,16 @@ barba.hooks.afterEnter(data => {
     if (!window.__introLock) lenis.start();
   }
 });
+// the menu script is bound to one nav element for the whole session, so carry that element into the incoming page
+// instead of letting Barba swap in a fresh, unbound copy (which left the menu opening with no panel)
+barba.hooks.beforeEnter(data => {
+  const keep = data.current && data.current.container && data.current.container.querySelector("nav.navigation");
+  const fresh = data.next && data.next.container && data.next.container.querySelector("nav.navigation");
+  if (keep && fresh && keep !== fresh) {
+    fresh.replaceWith(keep);
+    try { initBarbaNavUpdate(data); } catch (e) {} // keep aria-current on the links in step with the new page
+  }
+});
 barba.hooks.beforeLeave(() => {
   const nav = document.querySelector("[data-navigation-status]");
   const wasOpen = !!nav && nav.getAttribute("data-navigation-status") === "active";

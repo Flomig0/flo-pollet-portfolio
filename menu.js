@@ -63,8 +63,33 @@
     if (!wordRatio) return;
     // large: "Menu" is 43.3vw wide like in the design; small and medium: it fills the grid
     let fs = (wide.matches ? window.innerWidth * 0.433 : window.innerWidth - 24) / wordRatio;
-    if (!wide.matches) fs = Math.min(fs, (window.innerHeight * 0.34) / 0.74); // never taller than a third of the screen
+    if (!wide.matches) { fs = Math.min(fs, (window.innerHeight * 0.34) / 0.74); curPad = 20; nav.style.removeProperty("--menu-pad"); nav.style.removeProperty("--menu-up"); } // never taller than a third of the screen
+    else fs = squeeze(fs);
     word.style.fontSize = fs.toFixed(1) + "px";
+    if (socials && socials.classList.contains("is-on")) placeSocials();
+  }
+
+  /* ---------- large layouts on short screens: keep links + contact options clear of the big word ---------- */
+  let curPad = 20; // px of padding above and below each link (the 40px gap of the design is two of these)
+  function squeeze(fsNom) {
+    const vw = window.innerWidth, vh = window.innerHeight, n = links.length || 4, LINE = 55, GAP = 30, CLEAR = 24;
+    const socH = (socials && socials.offsetHeight) || 74;
+    const bottomPx = parseFloat(getComputedStyle(word).bottom) || 0;
+    const topNom = vw * 0.075, topMin = 80;
+    const groupBottom = (top, pad) => top + n * LINE + (2 * n - 2) * pad + GAP + socH;
+    const glyphTop = (fs) => vh - bottomPx - 0.70 * fs;
+    let top = topNom, pad = 20, fs = fsNom;
+    if (groupBottom(top, pad) > glyphTop(fs) - CLEAR) {          // 1. push the group up
+      top = Math.max(topMin, topNom - (groupBottom(top, pad) - (glyphTop(fs) - CLEAR)));
+      while (pad > 6 && groupBottom(top, pad) > glyphTop(fs) - CLEAR) pad -= 1; // 2. tighten the gaps between links
+      if (groupBottom(top, pad) > glyphTop(fs) - CLEAR) {          // 3. last resort: a smaller word
+        fs = Math.max(fsNom * 0.4, (vh - bottomPx - CLEAR - groupBottom(top, pad)) / 0.70);
+      }
+    }
+    curPad = pad;
+    nav.style.setProperty("--menu-pad", pad + "px");
+    nav.style.setProperty("--menu-up", (topNom - top).toFixed(1) + "px");
+    return fs;
   }
 
   /* ---------- big word: letter by letter ---------- */
@@ -109,12 +134,11 @@
       vec2 a = p.xy / uSize * 2.0;
       float wx = pow(smoothstep(-1.0, 1.0, a.x * sign(uBend.x)), 2.0);
       float wy = pow(smoothstep(-1.0, 1.0, a.y * sign(uBend.y)), 2.0);
-      float bx = abs(uBend.x), by = abs(uBend.y);
-      p.z += (bx * wx * uSize.x + by * wy * uSize.y) * 0.95;
-      p.y *= 1.0 + wx * bx * 0.35;
-      p.x *= 1.0 + wy * by * 0.35;
-      p.x -= sign(uBend.x) * wx * bx * uSize.x * 0.1;
-      p.y -= sign(uBend.y) * wy * by * uSize.y * 0.1;
+      float z = (abs(uBend.x) * wx * uSize.x + abs(uBend.y) * wy * uSize.y) * 0.9;
+      // perspective around the card's own centre: the lifted edge grows, the card as a whole stays exactly where it is
+      float s = 1.0 / (1.0 - z / (max(uSize.x, uSize.y) * 3.2));
+      p.xy *= s;
+      p.z = z;
       return p;
     }
     void main() {
@@ -153,7 +177,7 @@
       renderer.setClearColor(0x000000, 0);
       const scene = new THREE.Scene();
       const fov = 30;
-      const camera = new THREE.PerspectiveCamera(fov, 1, 1, 6000);
+      const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -4000, 4000); // flat projection: the fold can never shift the card on screen
       const items = {};
       const loader = new THREE.TextureLoader(); loader.setCrossOrigin("anonymous");
       gl = { THREE, canvas, renderer, scene, camera, fov, items, W: 0, H: 0, bx: 0, by: 0, kick: 0, running: false };
@@ -183,8 +207,8 @@
     gl.W = W; gl.H = H;
     gl.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     gl.renderer.setSize(W, H, false);
-    gl.camera.aspect = W / H;
-    gl.camera.position.z = H / 2 / Math.tan((gl.fov * Math.PI) / 360);
+    gl.camera.left = -W / 2; gl.camera.right = W / 2; gl.camera.top = H / 2; gl.camera.bottom = -H / 2;
+    gl.camera.position.z = 1000;
     gl.camera.updateProjectionMatrix();
     layoutGL();
   }
@@ -253,7 +277,7 @@
     if (!hoverMode() || !c) { socials.style.left = socials.style.top = socials.style.bottom = socials.style.width = ""; return; }
     const r = c.getBoundingClientRect(), pr = panel.getBoundingClientRect();
     socials.style.left = (r.left - pr.left) + "px";
-    socials.style.top = (r.bottom - pr.top + 10) + "px";
+    socials.style.top = (r.bottom - pr.top + (30 - curPad)) + "px";
     socials.style.width = Math.max(200, pr.right - r.left - 24) + "px";
     socials.style.bottom = "auto";
   }
