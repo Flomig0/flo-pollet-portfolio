@@ -1262,13 +1262,14 @@
     });
   }
 
-  // Closing section ("Currently at: Nespresso"). On a mouse screen (desktop width) the pointer leaves a trail of brand images: every
-  // time it has travelled far enough, the next image of the pool appears under it (mask wipe, bottom to top), stays a moment and
-  // fades away while the trail moves on. Phones and tablets have no hover, so there the single photo under the word does the job (CSS only).
-  function initClosing() {
-    const box = document.querySelector("[data-close-a] .close-a_container");
-    const trail = box && box.querySelector("[data-close-a-trail]");
-    if (!box || !trail) return;
+  // Closing section ("Currently at: Nespresso"). On a mouse screen (desktop width) the pointer leaves a trail of brand images over
+  // the whole section: every time it has travelled far enough, the next image of the pool pops in under it and fades away while the
+  // trail moves on. The images are drawn in WebGL with the same paper fold as the prints (a soft bend that relaxes as they land).
+  // Phones and tablets have no hover, so there the single photo under the word does the job (CSS only).
+  async function initClosing() {
+    const section = document.querySelector("[data-close-a]");
+    const trail = section && section.querySelector("[data-close-a-trail]");
+    if (!section || !trail) return;
     if (!window.matchMedia("(hover: hover) and (min-width: 992px)").matches) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const imgs = Array.from(trail.querySelectorAll("img"));
@@ -1277,43 +1278,161 @@
       im.loading = "eager";
       im.decoding = "async";
     });
-    const HIDDEN = "inset(100% 0% 0% 0%)";
-    const SHOWN = "inset(0% 0% 0% 0%)";
-    gsap.set(imgs, { autoAlpha: 0, clipPath: HIDDEN });
+    const STEP = 100; // px the pointer travels between two images
+    const HOLD = 0.5; // seconds an image stays fully visible
+    const FADE = 0.8;
+    const BEND = 0.5; // the fold when an image lands (the prints in the pile go up to 1.25)
     let idx = 0;
-    let z = 1;
     let last = null;
-    const STEP = 110; // px the pointer travels between two images
-    const spawn = (x, y) => {
-      const im = imgs[idx];
-      idx = (idx + 1) % imgs.length;
-      gsap.killTweensOf(im);
-      const w = im.offsetWidth || 240;
-      const h = im.offsetHeight || 300;
+    const local = (e) => {
       const r = trail.getBoundingClientRect();
-      const px = Math.max(0, Math.min(r.width - w, x - w / 2));
-      const py = Math.max(0, Math.min(r.height - h, y - h / 2));
-      gsap.set(im, { x: px, y: py, zIndex: ++z, autoAlpha: 1, clipPath: HIDDEN, scale: 1.12, rotation: 0 });
-      gsap
-        .timeline()
-        .to(im, { clipPath: SHOWN, scale: 1, duration: 0.7, ease: "expo.out" }, 0)
-        .to(im, { autoAlpha: 0, scale: 0.94, duration: 0.8, ease: "power2.out" }, 0.55)
-        .set(im, { clipPath: HIDDEN });
+      return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
     };
-    box.addEventListener("mouseenter", (e) => {
-      const r = trail.getBoundingClientRect();
-      last = { x: e.clientX - r.left, y: e.clientY - r.top };
+
+    let spawn = null;
+    try {
+      const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
+      const canvas = document.createElement("canvas");
+      Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+      trail.insertBefore(canvas, trail.firstChild);
+      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setClearColor(0x000000, 0);
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
+      const loader = new THREE.TextureLoader();
+      let W = 1;
+      let H = 1;
+      const resize = () => {
+        const r = trail.getBoundingClientRect();
+        W = Math.max(1, Math.round(r.width));
+        H = Math.max(1, Math.round(r.height));
+        renderer.setSize(W, H, false);
+        camera.aspect = W / H;
+        camera.position.z = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
+        camera.updateProjectionMatrix();
+      };
+      resize();
+      window.addEventListener("resize", resize);
+      const pick = (img, want) => {
+        const set = (img.getAttribute("srcset") || "")
+          .split(",")
+          .map((p) => p.trim().split(/\s+/))
+          .filter((p) => p[0] && /w$/.test(p[1] || ""))
+          .map((p) => ({ url: p[0], w: parseInt(p[1], 10) }))
+          .sort((x, y) => x.w - y.w);
+        if (!set.length) return img.currentSrc || img.src;
+        return (set.find((c) => c.w >= want) || set[set.length - 1]).url;
+      };
+      const items = imgs.map((el) => {
+        const w = el.offsetWidth || 240;
+        const h = el.offsetHeight || 300;
+        const mat = new THREE.ShaderMaterial({
+          vertexShader: VERT,
+          fragmentShader: FRAG,
+          side: THREE.DoubleSide,
+          transparent: true,
+          depthTest: false,
+          uniforms: {
+            uTex: { value: null },
+            uSize: { value: new THREE.Vector2(w, h) },
+            uImg: { value: 1 },
+            uOpacity: { value: 0 },
+            uBend: { value: 0 },
+            uLens: { value: 0 },
+            uH: { value: 1 },
+            uDisp: { value: 0 },
+            uRadius: { value: cornerPx() },
+            uPar: { value: new THREE.Vector2(1, 0) },
+          },
+        });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 24, 30), mat);
+        mesh.visible = false;
+        mesh.frustumCulled = false;
+        scene.add(mesh);
+        const it = { el, mesh, mat, w, h, st: { a: 0, bend: 0 } };
+        const src = pick(el, w * 2);
+        if (src) {
+          loadTexRetry(loader, src, (tex) => {
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 4;
+            mat.uniforms.uTex.value = tex;
+            mat.uniforms.uImg.value = tex.image.width / tex.image.height;
+          });
+        }
+        return it;
+      });
+      let active = 0;
+      let z = 0;
+      let flip = 1;
+      const draw = () => {
+        items.forEach((it) => {
+          if (!it.mesh.visible) return;
+          const u = it.mat.uniforms;
+          u.uOpacity.value = it.st.a;
+          u.uBend.value = it.st.bend;
+          u.uDisp.value = Math.min(0.6, Math.abs(it.st.bend) * 0.5);
+          it.mesh.rotation.x = (0.3 * it.st.bend) / 1.25;
+        });
+        renderer.render(scene, camera);
+      };
+      const tick = () => {
+        if (active > 0) draw();
+      };
+      gsap.ticker.add(tick);
+      spawn = (x, y) => {
+        const it = items[idx];
+        idx = (idx + 1) % items.length;
+        if (!it.mat.uniforms.uTex.value) return;
+        gsap.killTweensOf(it.st);
+        if (!it.mesh.visible) active++;
+        it.mesh.visible = true;
+        it.mesh.renderOrder = ++z;
+        const px = Math.max(0, Math.min(W - it.w, x - it.w / 2));
+        const py = Math.max(0, Math.min(H - it.h, y - it.h / 2));
+        it.mesh.position.set(px + it.w / 2 - W / 2, -(py + it.h / 2 - H / 2), 0);
+        flip = -flip;
+        it.st.a = 0;
+        it.st.bend = BEND * flip;
+        gsap
+          .timeline({
+            onComplete: () => {
+              it.mesh.visible = false;
+              active = Math.max(0, active - 1);
+            },
+          })
+          .to(it.st, { a: 1, duration: 0.07, ease: "none" }, 0)
+          .to(it.st, { bend: 0, duration: 1.1, ease: "expo.out" }, 0)
+          .to(it.st, { a: 0, duration: FADE, ease: "power2.out" }, HOLD);
+      };
+    } catch (e) {
+      console.warn("home-v3 closing gl", e);
+      // without WebGL: the same pop and fade with the plain images
+      gsap.set(imgs, { autoAlpha: 0 });
+      spawn = (x, y) => {
+        const im = imgs[idx];
+        idx = (idx + 1) % imgs.length;
+        gsap.killTweensOf(im);
+        const r = trail.getBoundingClientRect();
+        const w = im.offsetWidth || 240;
+        const h = im.offsetHeight || 300;
+        gsap.set(im, { x: Math.max(0, Math.min(r.width - w, x - w / 2)), y: Math.max(0, Math.min(r.height - h, y - h / 2)), autoAlpha: 1 });
+        gsap.to(im, { autoAlpha: 0, duration: FADE, delay: HOLD, ease: "power2.out" });
+      };
+    }
+
+    section.addEventListener("mouseenter", (e) => {
+      const p = local(e);
+      last = { x: p.x, y: p.y };
     });
-    box.addEventListener("mousemove", (e) => {
-      const r = trail.getBoundingClientRect();
-      const x = e.clientX - r.left;
-      const y = e.clientY - r.top;
-      if (!last) last = { x, y };
-      if (Math.hypot(x - last.x, y - last.y) < STEP) return;
-      last = { x, y };
-      spawn(x, y);
+    section.addEventListener("mousemove", (e) => {
+      const p = local(e);
+      if (!last) last = { x: p.x, y: p.y };
+      if (Math.hypot(p.x - last.x, p.y - last.y) < STEP) return;
+      last = { x: p.x, y: p.y };
+      spawn(p.x, p.y);
     });
-    box.addEventListener("mouseleave", () => (last = null));
+    section.addEventListener("mouseleave", () => (last = null));
   }
 
   function start() {
@@ -1321,7 +1440,7 @@
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
     try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
-    try { initClosing(); } catch (e) { console.warn("home-v3 closing", e); }
+    initClosing().catch((e) => console.warn("home-v3 closing", e));
     try { initProjectsGL(); } catch (e) { console.warn("home-v3 projects gl", e); }
     ScrollTrigger.refresh();
   }
