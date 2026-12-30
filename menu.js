@@ -160,8 +160,8 @@
     // small cylinder, so a strong bend shows the back of the card. Along one axis; v is the coordinate toward the curling edge.
     vec2 curl(float v, float S, float amt) {
       float b = clamp(amt, 0.0, 1.0);
-      float c = 0.4 * S * b;               // how much of the card curls
-      float r = 0.15 * S;                  // radius of the roll
+      float c = 0.5 * S * b;               // how much of the card curls
+      float r = 0.16 * S;                  // radius of the roll
       float h = 0.5 * S - c;               // hinge
       if (v <= h) return vec2(v, 0.0);
       float phi = (v - h) / r;
@@ -278,8 +278,8 @@
     pvx += (rawvx - pvx) * Math.min(1, 0.3 * f); pvy += (rawvy - pvy) * Math.min(1, 0.3 * f);
     // the card only bends, it never moves. Vertical is the stronger axis, horizontal stays subtle.
     // lean: where the cursor sits along the row (x) and the screen (y); velocity adds a little on top (scene y points up)
-    const tx = Math.max(-0.6, Math.min(0.6, (rowActive ? nx * 0.42 : 0)));
-    const ty = Math.max(-0.85, Math.min(0.85, (rowActive ? -ny * 0.62 : 0) - pvy / 4500 + gl.kick));
+    const tx = Math.max(-0.8, Math.min(0.8, (rowActive ? nx * 0.6 : 0)));
+    const ty = Math.max(-1.0, Math.min(1.0, (rowActive ? -ny * 0.9 : 0) - pvy / 4500 + gl.kick));
     gl.bx += (tx - gl.bx) * Math.min(1, 0.09 * f);
     gl.by += (ty - gl.by) * Math.min(1, 0.09 * f);
     let live = false;
@@ -297,7 +297,7 @@
     if (it.tw) it.tw.kill();
     it.shown = true;
     it.u.uA.value = -0.2; it.u.uB.value = -0.2;
-    gl.kick = 0.5; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
+    gl.kick = 0.6; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
     it.tw = gsap.to(it.u.uB, { value: 1.2, duration: reduced ? 0 : 0.75, ease: "power3.out" });
     startLoop();
   }
