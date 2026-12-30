@@ -1399,12 +1399,98 @@
     section.addEventListener("mouseleave", () => (last = null));
   }
 
+  // Small screens: the single photo under "Nespresso" is drawn in WebGL with the same paper fold as the trail. It starts flat as it
+  // comes into view and the fold grows with the scroll: by the time it is high on the screen, its corner has curled over.
+  async function initClosingPhoto() {
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const box = document.querySelector("[data-close-a-photo]");
+    const img = box && box.querySelector("img");
+    if (!box || !img) return;
+    img.loading = "eager";
+    const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
+    const canvas = document.createElement("canvas");
+    Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
+    box.appendChild(canvas);
+    const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x000000, 0);
+    const scene = new THREE.Scene();
+    const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -3000, 3000);
+    camera.position.z = 1000;
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: TRAIL_VERT,
+      fragmentShader: FRAG,
+      side: THREE.DoubleSide,
+      transparent: true,
+      uniforms: {
+        uDir: { value: new THREE.Vector2(0.55, -0.83).normalize() },
+        uTex: { value: null },
+        uSize: { value: new THREE.Vector2(100, 100) },
+        uImg: { value: 1 },
+        uOpacity: { value: 1 },
+        uBend: { value: 0 },
+        uLens: { value: 0 },
+        uH: { value: 1 },
+        uDisp: { value: 0 },
+        uRadius: { value: cornerPx() },
+        uPar: { value: new THREE.Vector2(1, 0) },
+      },
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(100, 100, 48, 60), mat);
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    let dirty = true;
+    const size = () => {
+      const w = Math.max(1, Math.round(box.clientWidth));
+      const h = Math.max(1, Math.round(box.clientHeight));
+      renderer.setSize(w, h, false);
+      camera.left = -w / 2; camera.right = w / 2; camera.top = h / 2; camera.bottom = -h / 2;
+      camera.updateProjectionMatrix();
+      mesh.geometry.dispose();
+      mesh.geometry = new THREE.PlaneGeometry(w, h, 48, 60);
+      mat.uniforms.uSize.value.set(w, h);
+      mat.uniforms.uRadius.value = cornerPx();
+      dirty = true;
+    };
+    size();
+    if (window.ResizeObserver) new ResizeObserver(size).observe(box);
+    else window.addEventListener("resize", size);
+    const src = img.currentSrc || img.src;
+    loadTexRetry(new THREE.TextureLoader(), src, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = true;
+      mat.uniforms.uTex.value = tex;
+      mat.uniforms.uImg.value = tex.image.width / tex.image.height;
+      img.style.opacity = "0"; // stays in the layout (and as the fallback until the texture is there), the canvas shows the picture
+      dirty = true;
+    });
+    const st = { p: 0 };
+    ScrollTrigger.create({
+      trigger: box,
+      start: "top 95%",
+      end: "top 10%",
+      onUpdate: (self) => gsap.to(st, { p: self.progress, duration: 0.35, ease: "power2.out", overwrite: true }),
+    });
+    gsap.ticker.add(() => {
+      const b = 0.9 * Math.pow(st.p, 1.1);
+      if (Math.abs(b - mat.uniforms.uBend.value) > 0.0003) {
+        mat.uniforms.uBend.value = b;
+        dirty = true;
+      }
+      if (!dirty || !mat.uniforms.uTex.value) return;
+      dirty = false;
+      renderer.render(scene, camera);
+    });
+  }
+
   function start() {
     try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); }
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
     try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
     initClosing().catch((e) => console.warn("home-v3 closing", e));
+    initClosingPhoto().catch((e) => console.warn("home-v3 closing photo", e));
     ScrollTrigger.refresh();
   }
 
