@@ -1075,62 +1075,54 @@
   }
 
   // The original Home had a Mouse-X interaction (legacy Webflow, can't be copied to new pages): the two project
-  // cards trade width with the cursor, 60/40 when the mouse is at the left edge of the row and 40/60 at the right,
-  // resting at 50/50, heavily smoothed. Same behaviour here.
+  // cards trade width with the cursor, wider on the side the mouse is on, resting at 50/50. Now stronger (65/35 at the edges)
+  // and snappy: every move re-aims an expo-out tween, like the rest of the page.
   function initProjectWidths() {
     if (!window.matchMedia("(hover: hover)").matches) return;
     document.querySelectorAll("section.home-projects").forEach((row) => {
       const c1 = row.querySelector(".home-projects_project-1");
       const c2 = row.querySelector(".home-projects_project-2");
       if (!c1 || !c2) return;
-      let target = 50;
-      let cur = 50;
-      let on = false;
+      const pos = { v: 50 };
       const sideBySide = () => Math.abs(c1.getBoundingClientRect().top - c2.getBoundingClientRect().top) < 4;
+      const apply = () => {
+        if (!sideBySide()) { c1.style.width = ""; c2.style.width = ""; return; }
+        const w1 = 65 - pos.v * 0.3; // mouse 0% -> 65 / 35, mouse 100% -> 35 / 65
+        c1.style.width = w1 + "%";
+        c2.style.width = 100 - w1 + "%";
+      };
+      const to = gsap.quickTo(pos, "v", { duration: 0.55, ease: "expo.out", onUpdate: apply });
       row.addEventListener("mousemove", (e) => {
         if (!sideBySide()) return;
         const r = row.getBoundingClientRect();
-        target = Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100));
-        on = true;
+        to(Math.max(0, Math.min(100, ((e.clientX - r.left) / r.width) * 100)));
       });
-      row.addEventListener("mouseleave", () => { target = 50; });
-      gsap.ticker.add((t, dt) => {
-        if (!on) return;
-        const k = 1 - Math.pow(0.93, (dt || 16.7) / 16.7); // smoothing 93 as in the original
-        cur += (target - cur) * k;
-        if (!sideBySide()) { c1.style.width = ""; c2.style.width = ""; on = false; return; }
-        const w1 = 60 - cur * 0.2; // mouse 0% -> 60 / 40, mouse 100% -> 40 / 60
-        c1.style.width = w1 + "%";
-        c2.style.width = 100 - w1 + "%";
-        if (Math.abs(target - cur) < 0.01 && target === 50) { c1.style.width = "50%"; c2.style.width = "50%"; on = false; cur = 50; }
-      });
+      row.addEventListener("mouseleave", () => to(50));
     });
   }
 
-  // Latest projects, version B. While the cursor is over a card, the picture and its frame are redrawn in WebGL and one big,
-  // soft wave sweeps over the card once: top to bottom, like the showreel's, but with much less distortion. The wave bends the
-  // card's edges too (the canvas is a little larger than the card so the edges can move), not just the picture inside.
-  // At rest the redraw is identical to the normal picture (it reads the DOM image's live rectangle, so parallax and the hover
-  // zoom carry over), so the swap is invisible.
+  // Latest projects, version B. While the cursor is over a card, the picture and its frame are redrawn in WebGL and bend the way the
+  // cursor is travelling: the leading edge of the card opens out toward you (same fold as the trail and the prints), stronger the faster
+  // the cursor moves, and it relaxes when the cursor stops. The card's edges bend too (the canvas is larger than the card so they can
+  // move). At rest the redraw is identical to the normal picture (it reads the DOM image's live rectangle, so parallax, the hover
+  // zoom and the width changes carry over), so the swap is invisible.
   const GL_HOVER_VERT = `
-    uniform vec2 uSize;
-    uniform float uProg, uAmp;
+    uniform vec2 uSize, uDir;
+    uniform float uBend;
     varying vec2 vLoc;
     varying float vW;
     void main() {
       vec2 q = position.xy;                       // -0.5 .. 0.5 across the card
-      float v = 0.5 - q.y;                        // 0 = top edge, 1 = bottom edge
-      vLoc = vec2(q.x + 0.5, v) * uSize;          // position on the flat card, px, top-down
+      vLoc = vec2(q.x + 0.5, 0.5 - q.y) * uSize;  // position on the flat card, px, top-down
       vec3 p = vec3(q * uSize, 0.0);
-      float c = uProg * 1.6 - 0.3;                // centre of the wave: from above the top edge to below the bottom edge
-      float d = v - c;
-      float env = exp(-d * d / (2.0 * 0.5 * 0.5));          // one tall swell, about as long as the card itself
-      float wob = 0.5 * sin(q.x * 3.0 + v * 2.0) + 0.25 * sin(q.x * 6.0 - v * 3.0);
-      float w = env * (1.0 + 0.3 * wob);                     // a single crest, only slightly uneven across the width
-      vW = w * uAmp;
-      p.z += uAmp * uSize.y * 0.03 * w;           // toward and away from you
-      p.x += uAmp * uSize.x * 0.007 * w;          // and a little sideways, so the frame wobbles
-      p.y += uAmp * uSize.y * 0.006 * w;
+      float half_ = 0.5 * (abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y);
+      float t = dot(p.xy, uDir) / max(half_, 1.0); // -1 trailing edge ... 1 leading edge
+      float wb = pow(clamp(0.5 + 0.5 * t, 0.0, 1.0), 2.0);
+      vec2 perp = vec2(-uDir.y, uDir.x);
+      p.xy += perp * dot(p.xy, perp) * wb * uBend * 0.25;
+      p.z += wb * uBend * min(uSize.x, uSize.y) * 0.5;
+      p.xy += uDir * wb * uBend * half_ * 0.1;
+      vW = wb * uBend;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
     }
   `;
@@ -1149,7 +1141,7 @@
       if (uTexA > ca) { tu = (uv.x - 0.5) * (ca / uTexA) + 0.5; tv = uv.y; }
       else { tu = uv.x; tv = uv.y * (uTexA / ca); }   // object-fit: cover, object-position: 50% 0%
       vec3 col = texture2D(uTex, vec2(tu, 1.0 - tv)).rgb;
-      col *= 1.0 + 0.06 * vW;                          // the faintest light on the crest
+      col *= 1.0 + 0.1 * vW;                           // the faintest light on the leading edge
       vec2 q = abs(vLoc - 0.5 * uSize) - (0.5 * uSize - uRadius);
       float dd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
       float mask = 1.0 - smoothstep(-0.75, 0.75, dd);
@@ -1163,7 +1155,6 @@
     if (!document.querySelector("[data-projects-b] [data-gl-card]")) return;
     const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
     const loader = new THREE.TextureLoader();
-    const DURATION = 1.3; // seconds for the wave to cross the card
     const FOV = 30;
     document.querySelectorAll("[data-projects-b] [data-gl-card]").forEach((card) => {
       const cont = card.querySelector(".home-project_project-1_image-container");
@@ -1193,8 +1184,8 @@
           uRect: { value: new THREE.Vector4(0, 0, 1, 1) },
           uTexA: { value: 1 },
           uRadius: { value: 6 },
-          uProg: { value: 0 },
-          uAmp: { value: 0 },
+          uDir: { value: new THREE.Vector2(1, 0) },
+          uBend: { value: 0 },
         },
       });
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 48, 48), mat);
@@ -1219,43 +1210,88 @@
       };
       ensureTex();
       let shown = false;
-      let startAt = -1;
-      let nowT = 0;
+      let hovering = false;
+      let bend = 0;
+      let cw = 0;
+      let ch = 0;
+      const dir = { x: 1, y: 0 };
+      const vel = { x: 0, y: 0 }; // smoothed pointer velocity, px per second (screen space, y down)
+      const raw = { x: 0, y: 0 };
+      let lastX = 0;
+      let lastY = 0;
+      let lastT = 0;
+      const MAXBEND = 0.42;
       const setShown = (on) => {
         if (shown === on) return;
         shown = on;
         canvas.style.opacity = on ? "1" : "0";
         imgs.forEach((i) => { i.style.opacity = on ? "0" : ""; });
       };
-      card.addEventListener("mouseenter", () => {
+      card.addEventListener("mouseenter", (e) => {
         ensureTex();
-        if (startAt < 0) startAt = nowT; // a wave that is still running is not restarted
+        hovering = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        lastT = performance.now();
       });
-      gsap.ticker.add((t) => {
-        nowT = t;
-        if (startAt < 0) return;
-        const p = (t - startAt) / DURATION;
-        if (p >= 1) { startAt = -1; u.uAmp.value = 0; setShown(false); return; }
-        if (!u.uTex.value) { if (p > 0.5) startAt = -1; return; } // picture not loaded yet: skip this one, plain DOM image stays
+      card.addEventListener("mousemove", (e) => {
+        const now = performance.now();
+        const dt = Math.max(0.008, (now - lastT) / 1000);
+        raw.x = (e.clientX - lastX) / dt;
+        raw.y = (e.clientY - lastY) / dt;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        lastT = now;
+      });
+      card.addEventListener("mouseleave", () => {
+        hovering = false;
+        raw.x = 0;
+        raw.y = 0;
+      });
+      gsap.ticker.add((t, dtMs) => {
+        const f = Math.min(3, (dtMs || 16.7) / 16.7);
+        if (!hovering && bend < 0.003) {
+          if (shown) { bend = 0; setShown(false); }
+          return;
+        }
+        if (!u.uTex.value) return; // picture not loaded yet: the plain DOM image stays
+        // the pointer's speed and direction, smoothed; with no new move events the velocity dies away on its own
+        vel.x += (raw.x - vel.x) * Math.min(1, 0.3 * f);
+        vel.y += (raw.y - vel.y) * Math.min(1, 0.3 * f);
+        raw.x *= Math.pow(0.8, f);
+        raw.y *= Math.pow(0.8, f);
+        const sp = Math.hypot(vel.x, vel.y);
+        if (sp > 60) {
+          dir.x += (vel.x / sp - dir.x) * Math.min(1, 0.4 * f);
+          dir.y += (vel.y / sp - dir.y) * Math.min(1, 0.4 * f);
+          const n = Math.hypot(dir.x, dir.y) || 1;
+          dir.x /= n;
+          dir.y /= n;
+        }
+        const target = MAXBEND * Math.min(1, sp / 1800);
+        bend += (target - bend) * Math.min(1, (target > bend ? 0.35 : 0.14) * f); // quick to bend, a touch slower to settle
+        u.uBend.value = bend;
+        u.uDir.value.set(dir.x, -dir.y); // scene space: y up
         const cr = cont.getBoundingClientRect();
         const kr = card.getBoundingClientRect();
         const w = Math.max(1, cr.width);
         const h = Math.max(1, cr.height);
-        const M = Math.round(0.06 * Math.max(w, h)) + 12; // room around the card for the frame to move into
-        const CW = w + 2 * M;
-        const CH = h + 2 * M;
+        const M = Math.round(0.12 * Math.max(w, h)) + 20; // room around the card for the frame to move into
+        const CW = Math.round(w + 2 * M);
+        const CH = Math.round(h + 2 * M);
         Object.assign(canvas.style, { left: cr.left - kr.left - M + "px", top: cr.top - kr.top - M + "px", width: CW + "px", height: CH + "px" });
-        renderer.setSize(CW, CH, false);
-        cam.aspect = CW / CH;
-        cam.position.z = CH / 2 / Math.tan((FOV * Math.PI) / 360); // the card's plane maps 1:1 to screen pixels
-        cam.updateProjectionMatrix();
+        if (CW !== cw || CH !== ch) {
+          cw = CW;
+          ch = CH;
+          renderer.setSize(CW, CH, false);
+          cam.aspect = CW / CH;
+          cam.position.z = CH / 2 / Math.tan((FOV * Math.PI) / 360); // the card's plane maps 1:1 to screen pixels
+          cam.updateProjectionMatrix();
+        }
         u.uSize.value.set(w, h);
         const ir = imgs.find((i) => getComputedStyle(i).display !== "none").getBoundingClientRect();
         u.uRect.value.set(ir.left - cr.left, ir.top - cr.top, ir.width, ir.height);
         u.uRadius.value = parseFloat(getComputedStyle(cont).borderTopLeftRadius) || 6;
-        const pe = 1 - Math.pow(1 - p, 1.8);            // ease-out
-        u.uProg.value = pe;
-        u.uAmp.value = Math.pow(Math.sin(Math.PI * Math.min(1, p * 1.05)), 0.8); // grows in, dies out
         renderer.render(scene, cam);
         setShown(true);
       });
