@@ -496,8 +496,8 @@ video[data-media-video] {
   margin: -0.1em -0.06em -0.25em;
 }
 
-/* Home V2: hero title waits for the carousel intro (falls back to visible after 8s) */
-[data-v2-title]{visibility:hidden;animation:v2-title-fallback 0s 8s forwards}
+/* Home V2: hero title waits for the carousel intro (falls back to visible after 14s) */
+[data-v2-title]{visibility:hidden;animation:v2-title-fallback 0s 14s forwards}
 @keyframes v2-title-fallback{to{visibility:visible}}
 
 [data-v2-reel]{pointer-events:auto}
