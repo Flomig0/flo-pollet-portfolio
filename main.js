@@ -774,8 +774,8 @@ async function initLiquidGlassCarousel() {
   const lensWidthNarrow = 3; // the same three, below 768px
   const lensHeightNarrow = 0.65;
   const lensRotationNarrow = 90;
-  const lensZoomNarrow = 0.12; // mobile magnification, 0 = flat
-  const lensRimWaveNarrow = 0.08; // mobile edge bend
+  const lensZoomNarrow = 0.2; // mobile magnification, 0 = flat
+  const lensRimWaveNarrow = 0.14; // mobile edge bend
   const lensRimStartNarrow = 0.78; // mobile: bend only starts this far from the centre
 
   const lensColor = "#009dff"; // the ring and its aura
@@ -786,8 +786,8 @@ async function initLiquidGlassCarousel() {
   const lensRimLine = 0; // the white outline, 0 removes it
   const lensNova = 0; // white bloom in the middle, 0 to 1
   const lensDispersion = 0.5; // how far red and blue split near the edge
-  const lensRimWave = 0.15; // how much the edge ripples
-  const lensZoom = 0.4; // how much the glass magnifies, 0 is flat
+  const lensRimWave = 0.26; // how much the edge ripples
+  const lensZoom = 0.62; // how much the glass magnifies, 0 is flat
   const lensVignette = 0; // darkens the corners of the section, 0 to 1
   const lensShimmer = true; // animates the ring
 
@@ -1422,6 +1422,10 @@ async function initLiquidGlassCarousel() {
         lensUniforms.uCenter.value.set(0.5, curH / 2 / H);
         lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H) * e;
         lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H) * e;
+        // while the cards grow the glass bends harder, a wave that peaks halfway and settles to the resting look
+        const bump = Math.sin(Math.PI * clamp01(growState().gRaw));
+        lensUniforms.uZoom.value = (narrow ? lensZoomNarrow : lensZoom) * (1 + 1.1 * bump);
+        lensUniforms.uRimTangential.value = (narrow ? lensRimWaveNarrow : lensRimWave) * (1 + 1.1 * bump);
         return;
       }
       const k = 1 - easeOutExpo(clamp01(introState.p / 0.55));

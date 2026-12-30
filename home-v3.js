@@ -84,7 +84,7 @@
       ".v2-mark__ch{display:block;overflow:hidden;padding:.14em .02em 0;margin:-.14em -.02em 0}" +
       ".v2-mark__ch>span{display:block;will-change:transform}" +
       // the paragraph and the mark share one set of side margins
-      "[data-v2-intro]{max-width:var(--v2-intro-w);font-size:var(--v2-intro-fs);line-height:.96;letter-spacing:-.025em;font-weight:700;text-align:left}" +
+      "[data-v2-intro]{max-width:var(--v2-intro-w);text-align:left}" + // the type itself comes from the h3-large style in Webflow
       "[data-v2-intro] .v2-line-mask{overflow:hidden}" +
       "@media (max-width:767px){.v2-hero .home-bio_container{padding-top:80px}}";
     document.head.appendChild(css);
@@ -246,10 +246,10 @@
         gsap.to(rises, { yPercent: 0, duration: 0.7, ease: "expo.out", stagger: 0.045, delay: 0.1 });
       } else if (b === 2) {
         // the O shrinks away while the © grows in: both fast, one quick fade each
-        gsap.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.2, ease: "expo.out" });
-        gsap.to(oWrap, { width: 0, duration: 0.3, ease: "expo.out", onUpdate: layout });
-        gsap.to(cWrap, { width: "auto", duration: 0.3, ease: "expo.out", onUpdate: layout });
-        gsap.to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.25, ease: "expo.out", delay: 0.05 });
+        gsap.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.3, ease: "expo.out" });
+        gsap.to(oWrap, { width: 0, duration: 0.4, ease: "expo.out", onUpdate: layout });
+        gsap.to(cWrap, { width: "auto", duration: 0.4, ease: "expo.out", onUpdate: layout });
+        gsap.to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.35, ease: "expo.out", delay: 0.06 });
       } else if (b === 3) {
         // the layers push out to the edges while the carousel grows, then the paragraph lines come up
         gsap.to(pose, { sep: 1, duration: 1.2, ease: "expo.out", onUpdate: layout });
