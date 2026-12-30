@@ -1395,7 +1395,7 @@ async function initLiquidGlassCarousel() {
     const easeInOutQuart = (t) => (t < 0.5 ? 8 * t * t * t * t : 1 - Math.pow(-2 * t + 2, 4) / 2);
     const GROW_SPAN = 0.72; // share of the growth each card takes, the rest is the stagger between cards
     const GROW_STAGGER = 0.047; // delay per card away from the centre
-    const STRIP = window.__glRipple && innerWidth < 768 ? 0.23 : 0.37; // the strip is this share of the final carousel height (phone mockup: about 90px)
+    const STRIP = window.__glRipple && innerWidth < 768 ? 0.27 : 0.37; // the strip is this share of the final carousel height (phone mockup: about 90px)
     function growState() {
       const g = clamp01((introState.p * INTRO_SECONDS - T_BEAT3) / T_GROW);
       // gE follows the first card (it grows first), so the title is always pushed by the tallest card

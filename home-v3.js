@@ -56,66 +56,113 @@
     '<svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">' +
     '<text x="60" y="84" text-anchor="middle" font-family="Georgia, \'Times New Roman\', serif" font-weight="400" font-size="86" fill="currentColor" letter-spacing="-14">FP</text></svg>';
 
+  // ---------- hero: the FLO ’27 wordmark ----------
+  // The H1 holds the plain text "FLO ’27" (that is what screen readers and search engines get). The script swaps what is drawn for layers:
+  // FL + O on the left, ’27 on the right. The O later turns into a superscript © as a visual joke only, the accessible name never changes.
   function initHeroTitle() {
     const title = document.querySelector("[data-v2-title]");
     if (!title) return;
     const carousel = document.querySelector("[data-glass-intro]");
-    const header = title.closest("section");
-    const container = title.closest(".v2-header-container") || title.parentElement;
+    const intro = document.querySelector("[data-v2-intro]");
     const root = document.documentElement;
-
-    // The hero is one viewport tall, in two parts: the carousel (a share of the viewport) at the bottom
-    // with an 8px margin under it, and the title part which fills whatever is left, bottom aligned.
-    // When the carousel grows during the intro the title part shrinks, so the title is pushed up and
-    // the gap between title and carousel never changes.
     document.body.classList.add("v2-hero");
+
     const css = document.createElement("style");
     css.textContent =
       ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
-      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:flex-end !important;justify-content:center}" +
+      ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:stretch !important}" +
       ".v2-hero .glass-carousel.projects-carousel{margin-bottom:8px}" +
-      ".v2-hero .v2-header-container{margin-top:auto !important;width:100%;padding:0 0 48px;display:flex;flex-direction:column;align-items:center;text-align:center}" +
-      ".v2-hero .v2-header-container .home-header{width:100%}" +
-      ".v2-hero [data-v2-title]{text-align:center;transform-origin:50% 100%;transform:scale(calc(1 + (var(--v2-title-s, 1) - 1) * (1 - var(--v2-grow, 1))))}" +
-      "@media (min-width:768px){.v2-hero [data-v2-title]{font-size:5.9vw;line-height:.9;letter-spacing:-.022em}}" +
-      // the showreel box follows the frame we size in JS (its own 16:9 / 4:5 ratio would leave the pause button short of the bottom)
-      "[data-v2-reel]>.w-embed{height:100%}[data-v2-reel] .showreel{height:100%;aspect-ratio:auto}" +
-      ".v2-logo{color:inherit;pointer-events:none}" +
-      ".v2-logo--small{position:relative;height:clamp(48px,8.5vh,84px);aspect-ratio:1;margin-bottom:clamp(20px,5.5vh,56px)}" +
-      ".v2-logo--big{position:fixed;left:50%;top:50%;width:11vh;height:11vh;min-width:72px;min-height:72px;transform:translate(-50%,-50%);z-index:5}" +
-      // phone mockups (375): title 36px and 24px above the carousel like Home V1, logo 32px above the title, bio text starts ~88px under the carousel
-      "@media (max-width:767px){.v2-hero [data-v2-title]{font-size:36px}.v2-hero .v2-header-container{padding-bottom:24px}.v2-hero .v2-logo--small{height:62px;margin-bottom:32px}.v2-hero .home-bio_container{padding-top:80px}}";
+      ".v2-hero .v2-header-container{margin-top:0 !important;width:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;padding:var(--v2-pad-top) var(--v2-pad) var(--v2-pad-bottom)}" +
+      ".v2-hero .v2-header-container .home-header{width:100%;flex:0 0 auto}" +
+      // the wordmark: two layers pinned to the edges, size follows the width of the screen so both always look equally big
+      ".v2-hero [data-v2-title]{display:flex;justify-content:space-between;align-items:flex-end;width:100%;margin:0;font-size:var(--v2-mark-fs);line-height:.78;letter-spacing:-.035em;font-variation-settings:'wght' var(--v2-mark-w);font-weight:var(--v2-mark-w);text-align:left;text-transform:uppercase;white-space:nowrap}" +
+      ".v2-mark__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
+      ".v2-mark__l,.v2-mark__r{display:flex;align-items:flex-start;will-change:transform}" +
+      ".v2-mark__r{margin-right:var(--v2-ink-r, 0em);text-transform:none}" +
+      ".v2-mark__m{display:block;overflow:hidden;padding:.14em .04em 0;margin:-.14em -.04em 0}" + // the mask every letter rises out of
+      ".v2-mark__i{display:block;will-change:transform}" +
+      ".v2-mark__o,.v2-mark__c{display:flex;overflow:hidden;padding:.14em 0 0;margin-top:-.14em}" +
+      ".v2-mark__c{width:0;font-size:var(--v2-c-size);margin-left:var(--v2-c-gap);transform:translateY(var(--v2-c-y))}" +
+      // the paragraph and the mark share one set of side margins
+      "[data-v2-intro]{max-width:var(--v2-intro-w);font-size:var(--v2-intro-fs);line-height:.96;letter-spacing:-.025em;font-weight:700;text-align:left}" +
+      "[data-v2-intro] .v2-line-mask{overflow:hidden}" +
+      "@media (max-width:767px){.v2-hero .home-bio_container{padding-top:80px}}";
     document.head.appendChild(css);
 
     const setFinal = () => {
-      const minH = 340;
-      // phone: the carousel takes about half the screen (card 83% of the width), like the mockup; desktop 44%
-      // In svh (the small viewport), the same unit as the page's head CSS, so nothing changes size when this script starts
-      // or when the browser's toolbar slides away.
-      const share = window.innerWidth >= 768 ? 44 : 48.6;
+      const phone = window.innerWidth < 768;
+      // phone: the carousel leaves room for the type above it; desktop is unchanged
+      const share = phone ? 40 : 44;
+      const minH = phone ? 300 : 340;
       root.style.setProperty("--v2-car-final", "max(" + minH + "px, " + share + "svh)");
     };
     setFinal();
     let rt;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(setFinal, 150); });
 
-    // placeholder logo (swap the SVG for the real mark whenever it exists)
-    const small = document.createElement("div");
-    small.className = "v2-logo v2-logo--small";
-    small.innerHTML = LOGO_SVG;
-    container.insertBefore(small, container.firstChild);
+    // ---- build the layers from the H1 text ("FLO ’27") ----
+    const raw = (title.textContent || "FLO ’27").replace(/\s+/g, " ").trim();
+    const words = raw.split(" ");
+    const leftWord = words[0] || "FLO";
+    const rightWord = words.slice(1).join(" ") || "’27";
+    const stem = leftWord.slice(0, -1);
+    const lastCh = leftWord.slice(-1);
+    title.setAttribute("aria-label", raw);
+    title.textContent = "";
+    const mk = (cls, html, parent) => {
+      const el = document.createElement("span");
+      el.className = cls;
+      if (html != null) el.innerHTML = html;
+      if (parent) parent.appendChild(el);
+      return el;
+    };
+    const sr = mk("v2-mark__sr", raw, title);
+    sr.setAttribute("aria-hidden", "false");
+    const L = mk("v2-mark__l", null, title);
+    const R = mk("v2-mark__r", null, title);
+    L.setAttribute("aria-hidden", "true");
+    R.setAttribute("aria-hidden", "true");
+    const stemM = mk("v2-mark__m", null, L);
+    const stemI = mk("v2-mark__i", stem, stemM);
+    const oWrap = mk("v2-mark__o", null, L);
+    const oI = mk("v2-mark__i", lastCh, oWrap);
+    const cWrap = mk("v2-mark__c", null, L);
+    const cI = mk("v2-mark__i", "©", cWrap);
+    const rM = mk("v2-mark__m", null, R);
+    const rI = mk("v2-mark__i", rightWord, rM);
+    const rises = [stemI, oI, rI];
+
+    // ---- optical alignment: the ink of the F sits as far from the left edge as the ink of the 7 from the right edge ----
+    const alignInk = () => {
+      try {
+        const cs = getComputedStyle(title);
+        const c = document.createElement("canvas").getContext("2d");
+        c.font = "800 200px " + cs.fontFamily;
+        const f = c.measureText("F");
+        const sev = c.measureText(rightWord.slice(-1));
+        const leftBearing = Math.max(0, -f.actualBoundingBoxLeft) / 200; // em
+        const rightBearing = Math.max(0, sev.width - sev.actualBoundingBoxRight) / 200;
+        root.style.setProperty("--v2-ink-r", Math.max(0, leftBearing - rightBearing).toFixed(4) + "em");
+      } catch (e) {}
+    };
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(alignInk);
+    alignInk();
+
+    const finalState = () => { // the end pose, used for reduced motion and as the safety net
+      gsap.set(rises, { yPercent: 0 });
+      gsap.set([L, R], { x: 0 });
+      gsap.set(oWrap, { width: 0 });
+      gsap.set(cWrap, { width: "auto" });
+      gsap.set(cI, { yPercent: 0 });
+      if (intro) { intro.style.visibility = "visible"; }
+      title.style.visibility = "visible";
+    };
 
     const instant = reduced || !window.SplitText;
     if (instant) {
-      title.style.visibility = "visible";
+      finalState();
       return;
     }
-    const big = document.createElement("div");
-    big.className = "v2-logo v2-logo--big";
-    big.innerHTML = LOGO_SVG;
-    document.body.appendChild(big);
-    gsap.set(small, { clipPath: "inset(100% 0 0 0)" });
-    gsap.set(big, { clipPath: "inset(100% 0 0 0)" });
 
     // no scrolling while the landing animation plays (the scrollbar stays, input is blocked)
     const htmlEl = document.documentElement;
@@ -152,67 +199,60 @@
     };
     setTimeout(unlock, 15000); // never leave the page locked
 
-    const colors = ["#CDCDCD", "#F3F3F3"];
-    const original = getComputedStyle(title).color;
-    const split = SplitText.create(title, {
-      type: "lines,chars",
-      mask: "chars",
-      charsClass: "title-char",
-      linesClass: "title-line",
-    });
-    gsap.set(split.chars, { yPercent: 110, autoAlpha: 0 });
+    // start pose: both layers together in the middle of the screen, hidden below their masks
+    gsap.set(rises, { yPercent: 115 });
+    gsap.set(cI, { yPercent: 115 });
+    if (intro) intro.style.visibility = "visible"; // its lines are masked by the split below
+    const startPose = () => {
+      gsap.set([L, R], { x: 0 });
+      const lr = L.getBoundingClientRect();
+      const rr = R.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(title).fontSize) * 0.12;
+      const total = lr.width + gap + rr.width;
+      const startL = (window.innerWidth - total) / 2;
+      gsap.set(L, { x: startL - lr.left });
+      gsap.set(R, { x: startL + lr.width + gap - rr.left });
+    };
+    startPose();
     title.style.visibility = "visible";
 
-    // the title starts big (nearly the full width of the screen) and settles to its real size
-    const measureS = () => {
-      const widest = split.lines.reduce((m, l) => {
-        const cs = l.querySelectorAll(".title-char");
-        if (!cs.length) return m;
-        const w = cs[cs.length - 1].getBoundingClientRect().right - cs[0].getBoundingClientRect().left;
-        return Math.max(m, w);
-      }, 1);
-      return Math.max(1, Math.min(3, (window.innerWidth * 0.95) / widest));
-    };
-    root.style.setProperty("--v2-grow", "1");
-    root.style.setProperty("--v2-title-s", "1");
-    const S = measureS();
-    root.style.setProperty("--v2-title-s", S.toFixed(3));
-    root.style.setProperty("--v2-grow", "0");
+    let lineSplit = null;
+    if (intro) {
+      lineSplit = SplitText.create(intro, { type: "lines", mask: "lines", linesClass: "v2-line" });
+      gsap.set(lineSplit.lines, { yPercent: 110 });
+    }
 
     const done = { 1: 0, 2: 0, 3: 0, 4: 0 };
     const onBeat = (b) => {
       if (done[b]) return;
       done[b] = 1;
       if (b === 1) {
-        gsap.to(big, { clipPath: "inset(0% 0 0 0)", duration: 0.7, ease: "power3.out", delay: 0.1 });
+        // both layers rise out of their masks, still together
+        gsap.to(rises, { yPercent: 0, duration: 0.9, ease: "power4.out", stagger: 0.06, delay: 0.1 });
       } else if (b === 2) {
-        gsap.to(big, { clipPath: "inset(0 0 100% 0)", duration: 0.4, ease: "power3.out", onComplete: () => big.remove() });
-        gsap.to(split.chars, { yPercent: 0, autoAlpha: 1, duration: 0.45, ease: "power3.out", stagger: 0.013, delay: 0.1 });
-        gsap.fromTo(
-          split.chars,
-          { color: (i) => colors[i % colors.length] },
-          { color: original, duration: 0.3, ease: "power4.in", stagger: 0.013, delay: 0.1 }
-        );
-      } else if (b === 3) {
-        gsap.to(small, { clipPath: "inset(0% 0 0 0)", duration: 0.6, ease: "power3.out", delay: 0.3 });
+        // push apart to the edges, then the paragraph lines come up
+        gsap.to([L, R], { x: 0, duration: 1.3, ease: "power4.out" });
+        if (lineSplit) gsap.to(lineSplit.lines, { yPercent: 0, duration: 0.8, ease: "power3.out", stagger: 0.08, delay: 0.75, onComplete: () => lineSplit.revert() });
+        // a couple of seconds later the O blips into a superscript ©
+        const tl = gsap.timeline({ delay: 2.1 });
+        tl.to(oI, { yPercent: 115, duration: 0.45, ease: "power3.out" }, 0)
+          .to(oWrap, { width: 0, duration: 0.55, ease: "power3.out" }, 0.05)
+          .to(cWrap, { width: "auto", duration: 0.55, ease: "power3.out" }, 0.05)
+          .to(cI, { yPercent: 0, duration: 0.55, ease: "power3.out" }, 0.2);
       } else if (b === 4) {
         unlock(); // the landing animation is done
-        return; // bounce parked for now
-
-        // the carousel stops: the title it has been pushing carries on a touch and settles back
-        gsap.fromTo(
-          split.chars,
-          { y: 0 },
-          { keyframes: [{ y: -14, duration: 0.14, ease: "power2.out" }, { y: 0, duration: 1.0, ease: "elastic.out(1, 0.3)" }], stagger: 0.012 }
-        );
       }
     };
     if (carousel) {
       carousel.addEventListener("glassintro", (e) => {
-        const b = e.detail && e.detail.beat;
-        for (let k = 1; k <= b; k++) onBeat(k);
+        const bt = e.detail && e.detail.beat;
+        for (let k = 1; k <= bt; k++) onBeat(k);
       });
-      setTimeout(() => { if (done[1]) return; for (let k = 1; k <= 4; k++) onBeat(k); root.style.removeProperty("--v2-grow"); }, 12000); // safety net if the carousel never starts
+      setTimeout(() => { // safety net if the carousel never starts
+        if (done[1]) return;
+        for (let k = 1; k <= 4; k++) onBeat(k);
+        root.style.removeProperty("--v2-grow");
+      }, 12000);
     } else {
       for (let k = 1; k <= 4; k++) onBeat(k);
       root.style.removeProperty("--v2-grow");
