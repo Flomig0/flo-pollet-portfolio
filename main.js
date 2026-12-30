@@ -1188,6 +1188,7 @@ async function initLiquidGlassCarousel() {
       const baseUrl = pickImageUrl(image).replace(/([?&])cors=\d+/, "");
       if (!baseUrl) {
         if (tryNo < 12) setTimeout(() => adoptTexture(source, tryNo + 1), 300);
+        else if (source.done) source.done();
         return;
       }
       const url = withTry(baseUrl, tryNo % 5);
@@ -1210,14 +1211,17 @@ async function initLiquidGlassCarousel() {
           scroll = centerForIndex(0);
           target = scroll;
         }
+        if (source.done) source.done();
         } catch (err) {
           console.warn("Glass Carousel: texture setup failed", err);
           source.tex = null;
           if (tryNo < 8) setTimeout(() => adoptTexture(source, tryNo + 1), 500);
+          else if (source.done) source.done();
         }
       }, undefined, () => {
         console.warn("Glass Carousel: image failed to load", url);
         if (tryNo < 8) setTimeout(() => adoptTexture(source, tryNo + 1), 500 * Math.min(4, tryNo + 1));
+        else if (source.done) source.done();
       });
     }
 
@@ -1275,16 +1279,36 @@ async function initLiquidGlassCarousel() {
       v.load();
     }
 
+    // The pictures are fetched centre card first, then outward, three at a time: on a phone, nine large downloads started together
+    // fight each other (and the rest of the page), and the cards the landing needs first could arrive last.
     function bindTextures() {
-      sources.forEach((source) => {
-        if (source.video) {
-          adoptVideo(source);
-          return;
+      const dist = (i) => Math.min(i, sources.length - i);
+      const order = sources.map((_, i) => i).sort((a, b) => dist(a) - dist(b) || a - b);
+      let next = 0;
+      let inflight = 0;
+      const pump = () => {
+        while (inflight < 3 && next < order.length) {
+          const source = sources[order[next++]];
+          if (source.video) {
+            adoptVideo(source);
+            continue;
+          }
+          if (!source.image) continue;
+          source.image.loading = "eager";
+          inflight++;
+          let fin = false;
+          const release = () => {
+            if (fin) return;
+            fin = true;
+            inflight--;
+            pump();
+          };
+          source.done = release;
+          setTimeout(release, 6000); // a request that stalls never holds its place in the queue
+          adoptTexture(source);
         }
-        if (!source.image) return;
-        source.image.loading = "eager";
-        adoptTexture(source);
-      });
+      };
+      pump();
     }
 
     // only videos that are on screen (or about to be) keep playing
@@ -1480,8 +1504,10 @@ async function initLiquidGlassCarousel() {
       const allReady = sources.every((s) => s.tex);
       if (growMode && allReady && ++settleFrames < 20) return; // let the first frames (texture uploads) pass before the intro clock starts
       // the landing needs every picture ready, otherwise cards pop in grey in random order
-      if (!(allReady || (growMode ? waited > 9000 : (heroReady && waited > 2500) || waited > 6000))) return;
+      if (!(allReady || (growMode ? waited > 14000 : (heroReady && waited > 2500) || waited > 6000))) return;
       introStarted = true;
+      window.__heroGlStarted = true; // the rest of the page's WebGL (closing section) waits for this, so the landing's pictures get the bandwidth
+      window.dispatchEvent(new Event("heroglstart"));
       const delay = parseFloat(wrapper.getAttribute("data-glass-intro-delay")) || (growMode ? 0.35 : 0.2);
       gsap.to(introState, {
         p: 1,
@@ -1686,6 +1712,11 @@ async function initLiquidGlassCarousel() {
         }
 
         visibleSrc.add(i);
+        // a card whose picture has not arrived is not drawn (no grey placeholder): it joins as soon as its texture is there
+        if (!src.tex) {
+          p.mesh.visible = false;
+          return;
+        }
 
         const shrink = 1 - shrinkAmount * scrollEnergy;
         let h = panelH * shrink;
@@ -2067,6 +2098,20 @@ async function initLiquidGlassCarousel() {
     // (waiting for the ResizeObserver let one frame through with the small cards in the middle of the screen)
     if (v2Hero) onResize();
     wrapper.setAttribute("data-glass-carousel", "canvas");
+    // the GPU can drop the canvas (low memory, tab in the background): everything is bound again once it is back
+    mount.addEventListener("webglcontextlost", (e) => e.preventDefault(), false);
+    mount.addEventListener("webglcontextrestored", () => {
+      pool.forEach((p) => (p.bound = false));
+      sources.forEach((src) => {
+        if (src.tex) src.tex.needsUpdate = true;
+      });
+    }, false);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) return;
+      sources.forEach((src) => {
+        if (src.image && !src.tex) adoptTexture(src, (src.tryNo || 0) + 1);
+      });
+    });
     bindTextures();
     // watchdog: a picture that has neither loaded nor failed after a while (a stalled request) is asked for again, so no card stays grey
     let watchRuns = 0;

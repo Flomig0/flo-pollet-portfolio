@@ -1489,8 +1489,18 @@
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
     try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }
-    initClosing().catch((e) => console.warn("home-v3 closing", e));
-    initClosingPhoto().catch((e) => console.warn("home-v3 closing photo", e));
+    // the closing section's pictures wait until the hero landing has its own (or 8s): they fought over the connection on phones
+    const afterHero = (fn) => {
+      let ran = false;
+      const go = () => { if (ran) return; ran = true; fn(); };
+      if (!document.querySelector("[data-glass-intro]") || window.__heroGlStarted) return go();
+      window.addEventListener("heroglstart", go, { once: true });
+      setTimeout(go, 8000);
+    };
+    afterHero(() => {
+      initClosing().catch((e) => console.warn("home-v3 closing", e));
+      initClosingPhoto().catch((e) => console.warn("home-v3 closing photo", e));
+    });
     ScrollTrigger.refresh();
   }
 
