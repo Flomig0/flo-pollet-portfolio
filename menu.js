@@ -15,7 +15,7 @@
 
   let nav, panel, cta, ctaLabel, word, list, links, socials, media;
   let open = false, wipe = { p: 0 }, wipeTween = null, introTl = null;
-  let active = null, leaveTimer = null;
+  let active = null, leaveTimer = null, beatTimer = null;
 
   const q = (s, r) => (r || document).querySelector(s);
   const qa = (s, r) => Array.from((r || document).querySelectorAll(s));
@@ -87,19 +87,25 @@
   let gl = null, glLoading = null;
   const VERT = `
     uniform vec2 uBend; uniform vec2 uSize;
-    varying vec2 vUv;
+    varying vec2 vUv; varying vec3 vN;
     void main(){
       vUv = uv; vec3 p = position;
       vec2 a = p.xy / uSize * 2.0;                           // -1 .. 1 across the card
-      float kx = smoothstep(-1.0, 1.0, a.x * sign(uBend.x));
-      float ky = smoothstep(-1.0, 1.0, a.y * sign(uBend.y));
+      float tx = a.x * sign(uBend.x), ty = a.y * sign(uBend.y);
+      float kx = smoothstep(-1.0, 1.0, tx), ky = smoothstep(-1.0, 1.0, ty);
+      float sx = (tx + 1.0) * 0.5, sy = (ty + 1.0) * 0.5;
+      float ax = abs(uBend.x) * uSize.x * 0.7, ay = abs(uBend.y) * uSize.y * 0.7;
       // pure fold: the edge on the side of the bend comes toward the viewer, nothing slides
-      p.z += abs(uBend.x) * uSize.x * 0.5 * kx * kx + abs(uBend.y) * uSize.y * 0.5 * ky * ky;
+      p.z += ax * kx * kx + ay * ky * ky;
+      // slope of that fold, for a little shading
+      float dzdx = ax * 2.0 * kx * 3.0 * sx * (1.0 - sx) * sign(uBend.x) * (2.0 / uSize.x) * 0.5;
+      float dzdy = ay * 2.0 * ky * 3.0 * sy * (1.0 - sy) * sign(uBend.y) * (2.0 / uSize.y) * 0.5;
+      vN = normalize(vec3(-dzdx, -dzdy, 1.0));
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
     }`;
   const FRAG = `
     uniform sampler2D uTex; uniform vec2 uCover; uniform vec2 uSize; uniform float uA; uniform float uB; uniform float uR;
-    varying vec2 vUv;
+    varying vec2 vUv; varying vec3 vN;
     void main(){
       float y = vUv.y + (vUv.x - 0.5) * 0.14;               // slanted band edge
       if (y > uB || y < uA) discard;
@@ -107,8 +113,11 @@
       float d = length(max(qq, 0.0)) + min(max(qq.x, qq.y), 0.0) - uR;
       float a = 1.0 - smoothstep(-0.8, 0.4, d);
       vec2 uv = (vUv - 0.5) * uCover + 0.5;
-      vec4 c = texture2D(uTex, uv);
-      gl_FragColor = vec4(c.rgb, a);
+      vec3 c = texture2D(uTex, uv).rgb;
+      vec3 L = normalize(vec3(-0.35, 0.55, 0.8));
+      float lit = clamp((dot(normalize(vN), L) - L.z) * 2.2, -1.0, 1.0);
+      c *= 1.0 + 0.1 * lit;                                  // about 10% light and shade on the fold, flat card untouched
+      gl_FragColor = vec4(c, a);
     }`;
 
   async function initGL() {
@@ -184,8 +193,8 @@
     pvx += (rawvx - pvx) * Math.min(1, 0.3 * f); pvy += (rawvy - pvy) * Math.min(1, 0.3 * f);
     // the card only bends, it never moves. Vertical is the stronger axis, horizontal stays subtle.
     // lean: where the cursor sits along the row (x) and the screen (y); velocity adds a little on top (scene y points up)
-    const tx = Math.max(-0.2, Math.min(0.2, (rowActive ? nx * 0.11 : 0) + pvx / 6000));
-    const ty = Math.max(-0.4, Math.min(0.4, (rowActive ? -ny * 0.26 : 0) - pvy / 2800 + gl.kick));
+    const tx = Math.max(-0.32, Math.min(0.32, (rowActive ? nx * 0.22 : 0) + pvx / 4200));
+    const ty = Math.max(-0.6, Math.min(0.6, (rowActive ? -ny * 0.42 : 0) - pvy / 2200 + gl.kick));
     gl.bx += (tx - gl.bx) * Math.min(1, 0.14 * f);
     gl.by += (ty - gl.by) * Math.min(1, 0.14 * f);
     let live = false;
@@ -218,10 +227,11 @@
   function placeSocials() {
     if (!socials) return;
     const c = links.find((l) => l.getAttribute("data-menu-link") === "contact");
-    if (!hoverMode() || !c) { socials.style.left = socials.style.top = socials.style.bottom = ""; return; }
+    if (!hoverMode() || !c) { socials.style.left = socials.style.top = socials.style.bottom = socials.style.width = ""; return; }
     const r = c.getBoundingClientRect(), pr = panel.getBoundingClientRect();
     socials.style.left = (r.left - pr.left) + "px";
     socials.style.top = (r.bottom - pr.top + 18) + "px";
+    socials.style.width = Math.max(200, pr.right - r.left - 24) + "px";
     socials.style.bottom = "auto";
   }
   function showSocials(on) {
@@ -258,10 +268,13 @@
     links.forEach((l) => l.classList.toggle("is-dim", !!key && l.getAttribute("data-menu-link") !== key));
     if (key) replayLabel(key);
     setWord(key ? WORDS[key] : "Menu");
+    clearTimeout(beatTimer);
     if (prev && IMG[prev]) hideImage(prev);
     if (prev === "contact") showSocials(false);
-    if (key && IMG[key]) { initGL().then(() => { if (active === key) showImage(key); }); }
-    if (key === "contact") showSocials(true);
+    // beat 1 is the letters (word and label); beat 2 is the image or the contact options
+    const BEAT = reduced ? 0 : 520;
+    if (key && IMG[key]) { initGL(); beatTimer = setTimeout(() => { initGL().then(() => { if (active === key) showImage(key); }); }, BEAT); }
+    if (key === "contact") beatTimer = setTimeout(() => { if (active === "contact") showSocials(true); }, BEAT);
   }
 
   function bindHover() {
@@ -274,7 +287,7 @@
       a.addEventListener("mousemove", (e) => {
         const r = a.getBoundingClientRect();
         nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / Math.max(1, window.innerWidth - r.left)) * 2 - 1));
-        ny = Math.max(-1, Math.min(1, (e.clientY / window.innerHeight) * 2 - 1)); rowActive = true;
+        ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1)); rowActive = true;
       });
       a.addEventListener("mouseleave", () => { rowActive = false; });
     });
@@ -319,12 +332,14 @@
     if (!hoverMode() && socials) gsap.set(qa(".menu_social", socials), { y: 24, opacity: 0 });
     if (window.SplitText && !reduced) { splitWord(); if (wordSplit) gsap.set(wordSplit.chars, { yPercent: 110 }); }
     wipeTween = gsap.to(wipe, { p: 1, duration: reduced ? 0 : 1.3, ease: "power2.out", onUpdate: renderWipe, onComplete: () => { panel.style.clipPath = "none"; nav.removeAttribute("data-menu-busy"); } });
-    introTl = gsap.timeline({ delay: reduced ? 0 : 0.3 });
-    introTl.to(texts, { yPercent: 0, duration: reduced ? 0 : 0.8, ease: "power4.out", stagger: 0.07 }, 0);
+    // beat 1: panel. beat 2: the big word. beat 3: the labels (and contact options on small layouts)
+    introTl = gsap.timeline();
+    const T2 = reduced ? 0 : 0.5, T3 = reduced ? 0 : 1.05;
+    introTl.to(texts, { yPercent: 0, duration: reduced ? 0 : 0.8, ease: "power4.out", stagger: 0.07 }, T3);
     if (!hoverMode()) {
-      if (socials) introTl.to(qa(".menu_social", socials), { y: 0, opacity: 1, duration: 0.7, ease: "power4.out", stagger: 0.06 }, 0.15);
+      if (socials) introTl.to(qa(".menu_social", socials), { y: 0, opacity: 1, duration: 0.7, ease: "power4.out", stagger: 0.06 }, T3 + 0.2);
     } else { initGL(); }
-    if (wordSplit) introTl.to(wordSplit.chars, { yPercent: 0, duration: 0.8, ease: "power4.out", stagger: 0.06, onComplete: () => { if (wordSplit) { wordSplit.revert(); wordSplit = null; } } }, 0.1);
+    if (wordSplit) introTl.to(wordSplit.chars, { yPercent: 0, duration: 0.8, ease: "power4.out", stagger: 0.06, onComplete: () => { if (wordSplit) { wordSplit.revert(); wordSplit = null; } } }, T2);
     placeSocials();
   }
 
@@ -335,7 +350,7 @@
     setCtaLabel("Menu");
     if (wipeTween) wipeTween.kill();
     if (wipe.p >= 1) { wipe.p = 1; renderWipe(); }
-    wipeTween = gsap.to(wipe, { p: 0, duration: reduced ? 0 : 0.85, ease: "power3.inOut", onUpdate: renderWipe, onComplete: () => {
+    wipeTween = gsap.to(wipe, { p: 0, duration: reduced ? 0 : 0.9, ease: "power3.in", onUpdate: renderWipe, onComplete: () => {
       nav.removeAttribute("data-menu-busy");
       active = null; setWord("Menu", true); links.forEach((l) => l.classList.remove("is-dim"));
       Object.values((gl && gl.items) || {}).forEach((it) => { if (it.tw) it.tw.kill(); it.u.uA.value = -0.2; it.u.uB.value = -0.2; it.shown = false; });
