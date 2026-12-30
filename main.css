@@ -607,15 +607,20 @@ nav.navigation[data-navigation-status="active"] .menu_cta:hover .menu_ico-b { tr
   nav.navigation .menu_cta { top: 1.5rem; right: 1.5rem; }
   nav.navigation .menu_cta-label { display: block; }
   nav.navigation .menu_cta-icon { width: 2.25rem; height: 2.25rem; }
+  /* same move as the other CTAs: on hover the icon slides to the left of the label, the label shifts over */
+  nav.navigation .menu_cta-label, nav.navigation .menu_cta-icon { transition: transform 0.635s cubic-bezier(0.625, 0.05, 0, 1), background-color 0.5s cubic-bezier(0.625, 0.05, 0, 1), color 0.5s cubic-bezier(0.625, 0.05, 0, 1); }
+  nav.navigation .menu_cta:hover .menu_cta-icon { transform: translateX(calc(-1 * (var(--lw, 4rem) + 0.75rem))); }
+  nav.navigation .menu_cta:hover .menu_cta-label { transform: translateX(calc(2.25rem + 0.75rem)); }
 
   nav.navigation .menu_inner { display: block; padding: 0; }
   nav.navigation .menu_list { position: absolute; left: 66vw; right: 0; top: 7vw; z-index: 3; }
-  nav.navigation .menu_item { margin-bottom: 1.1vw; }
+  nav.navigation .menu_item { margin-bottom: 60px; }
+  nav.navigation .menu_item:last-child { margin-bottom: 0; }
   nav.navigation .menu_link { font-size: 3.5vw; }
-  nav.navigation .menu_list:has(.menu_link:hover) .menu_link:not(:hover) { opacity: 0.2; }
+  nav.navigation .menu_link.is-dim { opacity: 0.2; }
 
-  nav.navigation .menu_word { position: absolute; left: 1vw; bottom: 1.4vw; font-size: 16vw; z-index: 1; margin: 0; }
-  nav.navigation .menu_socials { position: absolute; left: 4.7vw; bottom: 14.5vw; z-index: 4; margin: 0; gap: 0.6rem; visibility: hidden; }
+  nav.navigation .menu_word { position: absolute; left: 1vw; bottom: 1.4vw; font-size: 13vw; z-index: 1; margin: 0; }
+  nav.navigation .menu_socials { position: absolute; left: 4.7vw; bottom: 12vw; z-index: 4; margin: 0; gap: 0.6rem; visibility: hidden; }
   nav.navigation .menu_socials.is-on { visibility: visible; }
   nav.navigation .menu_media { display: block; position: absolute; inset: 0; z-index: 2; pointer-events: none; }
   nav.navigation .menu_media canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
