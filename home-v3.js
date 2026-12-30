@@ -588,7 +588,7 @@
             }
           }
           u.uSize.value.set(st.w, st.h);
-          u.uMix.value = st.mix;
+          u.uMix.value = window.innerWidth < 768 ? 0 : st.mix; // on a phone the card and the full frame are the same portrait picture
           u.uOpacity.value = st.op;
           u.uBend.value = Math.max(0, st.bend);
           u.uBendR.value = Math.max(0, st.bendR);
@@ -814,13 +814,17 @@
         const FIRST_TOP = 1.0;
         // phone mockup: the first print sits right under the text (16px) and then closes in on it as the pile rises faster than the text
         const top0s = mobile ? X * vh + textH + 16 : vh * FIRST_TOP + 12;
+        // parallax: the pile has to close the gap to the text so that, by the time the top of the bio text reaches the top of the screen,
+        // the first print overlaps its last lines a little (never at the start, when the text is still being read)
+        const OVERLAP = 0.09 * vh;
+        const PARe = Math.min(1.5, Math.max(PAR, (top0s - (textH - OVERLAP)) / Math.max(1, X * vh)));
         const n = cards.length + (reel ? 1 : 0);
         // the cards form a simple vertical column (like a flex box, GAP between them); the column rises with the scroll and each card pushes the one above it up and out
         // the whole pile travels with the text, a touch faster (PAR). Phase A: the prints arrive until the last one (the reel) reaches the centre of the screen.
         // Phase B: the pile keeps leaving with the text, the reel stays at the centre and opens to the showreel frame.
         // phase A ends when the reel (last in the column) reaches the centre of the screen
         const RISE_A = Math.max(0.3 * vh, top0s + (n - 1) * (h + GAP) + h / 2 - vh / 2);
-        const DA = RISE_A / (PAR * vh);
+        const DA = RISE_A / (PARe * vh);
         const DB = mobile ? 0.65 : 0.8;
         const D = vh * (DA + DB);
         const fA = DA / (DA + DB);
@@ -903,7 +907,7 @@
         apply = (p) => {
           const pa = clamp01(p / fA);
           const pb = clamp01((p - fA) / (1 - fA));
-          const top0 = top0s - PAR * D * p; // the pile always travels with the text, a touch faster
+          const top0 = top0s - PARe * D * p; // the pile always travels with the text, a touch faster
           const slotY = (k) => top0 + k * (h + GAP) + h / 2 - vh / 2;
           const onScreen = (y) => vh / 2 + y - h / 2 < vh + 40 && vh / 2 + y + h / 2 > -40;
           cards.forEach((card, k) => {
@@ -993,7 +997,7 @@
         // a light smoothing on top of the scroll, so quick flicks still glide
         tickFn = () => {
           if (Math.abs(target - cur) > 0.0002) {
-            cur += (target - cur) * 0.16;
+            cur += (target - cur) * 0.32;
             apply(cur);
           } else if (cur !== target) {
             cur = target;
