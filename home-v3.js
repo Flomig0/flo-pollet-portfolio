@@ -883,6 +883,8 @@
           reelBtn = reelRoot && reelRoot.querySelector("[data-showreel-toggle]");
           if (reelBtn) gsap.set(reelBtn, { autoAlpha: 0 });
           if (reelRoot) reelRoot.dataset.gate = "closed";
+          // the site's .showreel has its own aspect ratio (4:5 on phones), which left it shorter than this frame, so the button sat above the bottom edge
+          if (reelRoot) Object.assign(reelRoot.style, { width: "100%", height: "100%", aspectRatio: "auto" });
           // portrait poster laid over the film, sized to exactly the visible card window
           const vid = reel.querySelector("video");
           const posterUrl = vid && (vid.dataset.posterMobile || vid.dataset.posterDesktop);
