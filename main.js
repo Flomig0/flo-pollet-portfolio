@@ -1140,12 +1140,16 @@ async function initLiquidGlassCarousel() {
           u = m && m[1];
         }
       }
-      return u || "";
+      if (u) return u;
+      // no poster of its own yet: the showreel's poster stands in (cropped to the card), so a card is never empty while its film loads
+      const reelVideo = document.querySelector("[data-v2-reel] video");
+      return (reelVideo && (reelVideo.dataset.posterMobile || reelVideo.dataset.posterDesktop)) || "";
     };
     const sources = items.map((item) => {
       const video = item.querySelector("video");
       return {
         posterUrl: video ? posterOf(item, video) : "",
+        posterOwn: !!(video && (item.querySelector("[data-poster-url]") || video.getAttribute("poster"))),
         isPoster: false,
         tex: null,
         aspect: 1,
@@ -1256,7 +1260,16 @@ async function initLiquidGlassCarousel() {
       loader.load(url, (tex) => {
         if (source.tex) { tex.dispose(); if (source.done) source.done(); return; }
         try {
-          source.aspect = tex.image.width / tex.image.height;
+          const pa = tex.image.width / tex.image.height;
+          if (source.posterOwn) {
+            source.aspect = pa;
+          } else {
+            // a stand-in picture: the card keeps a typical card shape and the picture is cropped to fill it
+            const want = 0.8355;
+            source.aspect = want;
+            if (pa > want) { tex.repeat.x = want / pa; tex.offset.x = (1 - tex.repeat.x) / 2; }
+            else { tex.repeat.y = pa / want; tex.offset.y = (1 - tex.repeat.y) / 2; }
+          }
           measurePanel();
           tex.image = fitToPanel(tex.image);
           tex.minFilter = THREE.LinearMipmapLinearFilter;
