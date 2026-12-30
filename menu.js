@@ -51,6 +51,18 @@
   }
   function renderWipe() { panel.style.clipPath = clipFor(wipe.p); }
 
+  /* ---------- small layouts: the word fills the width of the grid ---------- */
+  function fitWord() {
+    if (!word) return;
+    if (wide.matches) { word.style.fontSize = ""; return; }
+    const el = q("*", word) || word;
+    word.style.fontSize = "100px";
+    const w = el.getBoundingClientRect().width || 1;
+    let fs = (100 * (window.innerWidth - 24)) / w;
+    fs = Math.min(fs, (window.innerHeight * 0.34) / 0.74); // never taller than a third of the screen
+    word.style.fontSize = fs.toFixed(1) + "px";
+  }
+
   /* ---------- big word: letter by letter ---------- */
   let wordText = "Menu", wordTl = null, wordSplit = null;
   function splitWord() {
@@ -325,10 +337,11 @@
     open = true; nav.setAttribute("data-menu-busy", "");
     if (window.__lenis) window.__lenis.stop();
     setCtaLabel("Close");
+    fitWord();
     if (wipeTween) wipeTween.kill(); if (introTl) introTl.kill();
     setWord("Menu", true);
     const texts = qa(".menu_link-text", nav);
-    gsap.set(texts, { yPercent: 110 });
+    gsap.set(texts, { yPercent: 150 });
     if (!hoverMode() && socials) gsap.set(qa(".menu_social", socials), { y: 24, opacity: 0 });
     if (window.SplitText && !reduced) { splitWord(); if (wordSplit) gsap.set(wordSplit.chars, { yPercent: 110 }); }
     wipeTween = gsap.to(wipe, { p: 1, duration: reduced ? 0 : 1.3, ease: "power2.out", onUpdate: renderWipe, onComplete: () => { panel.style.clipPath = "none"; nav.removeAttribute("data-menu-busy"); } });
@@ -370,8 +383,8 @@
     new MutationObserver(sync).observe(nav, { attributes: true, attributeFilter: ["data-navigation-status"] });
     cta.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cta.click(); } });
     bindHover();
-    window.addEventListener("resize", () => { if (gl) resizeGL(); measureCta(); if (open && wipe.p < 1) renderWipe(); });
-    measureCta(); document.fonts && document.fonts.ready.then(measureCta);
+    window.addEventListener("resize", () => { fitWord(); if (gl) resizeGL(); measureCta(); if (open && wipe.p < 1) renderWipe(); });
+    fitWord(); measureCta(); document.fonts && document.fonts.ready.then(() => { fitWord(); measureCta(); });
     sync();
     return true;
   }

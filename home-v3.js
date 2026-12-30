@@ -67,6 +67,18 @@
     const root = document.documentElement;
     document.body.classList.add("v2-hero");
 
+    // the menu button stays hidden (main.css) until the third beat of the landing, then rises in
+    const menuCta = document.querySelector("nav.navigation .menu_cta");
+    const showCta = () => {
+      if (!menuCta || menuCta.__shown) return;
+      menuCta.__shown = true;
+      menuCta.style.visibility = "visible";
+      gsap.fromTo(menuCta, { clipPath: "inset(100% 0% 0% 0%)" }, { clipPath: "inset(0% 0% 0% 0%)", duration: 0.9, ease: "expo.out", clearProps: "clipPath" });
+    };
+    let introSeen = false;
+    try { introSeen = sessionStorage.getItem("v2-intro-seen") === "1"; } catch (e) {}
+    if (!carousel) showCta(); else if (introSeen) setTimeout(showCta, 600);
+
     const css = document.createElement("style");
     css.textContent =
       ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
@@ -193,6 +205,7 @@
 
     const finalState = () => { // the end pose, used for reduced motion and as the safety net
       pose.sep = 1;
+      showCta();
       gsap.set(rises, { yPercent: 0 });
       gsap.set([L, R], { x: 0 });
       gsap.set(oWrap, { width: 0, autoAlpha: 0 });
@@ -271,6 +284,7 @@
         gsap.to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.35, ease: "expo.out", delay: 0.06 });
       } else if (b === 3) {
         // the layers push out to the edges while the carousel grows, then the paragraph lines come up
+        showCta();
         gsap.to(pose, { sep: 1, duration: 1.2, ease: "expo.out", onUpdate: layout });
         if (lineSplit) gsap.to(lineSplit.lines, { yPercent: 0, duration: 0.7, ease: "expo.out", stagger: 0.08, delay: 0, onComplete: () => lineSplit.revert() });
       } else if (b === 4) {
