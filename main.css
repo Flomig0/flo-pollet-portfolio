@@ -578,7 +578,7 @@ nav.navigation .menu_cta {
 }
 nav.navigation .menu_cta-label {
   display: none; position: relative; overflow: hidden;
-  font-family: Aspektavf, sans-serif; font-weight: 650; font-variation-settings: "wght" 650;
+  font-family: Aspektavf, sans-serif; font-weight: 500; font-variation-settings: "wght" 500;
   font-size: 1.25rem; line-height: 1; letter-spacing: 0.01em; color: inherit;
   transition: color 0.5s cubic-bezier(0.625, 0.05, 0, 1);
 }
@@ -640,3 +640,6 @@ html:has([data-v2-title]) nav.navigation .menu_cta { visibility: hidden; animati
 
 /* the bio pile's pin spacer reaches over the hero carousel on small screens and swallowed touches meant for the carousel */
 .v2-bio_container > .pin-spacer, .v2-bio_container > .pin-spacer * { pointer-events: none; }
+
+/* light catching the front of the panel while it wipes: stacked translucent bands, brightest at the leading edge (menu.js clips them) */
+nav.navigation .menu_shade { position: absolute; inset: 0; background: #fff; opacity: 0.03; pointer-events: none; display: none; z-index: 0; }

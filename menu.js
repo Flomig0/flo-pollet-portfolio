@@ -10,7 +10,7 @@
   const hoverMode = () => wide.matches && canHover.matches;
 
   const IMG = { home: { left: 4.7 }, projects: { left: 16.5 }, about: { left: 25.8 } }; // vw, left edge of each image
-  const IMG_W = 20, IMG_H = 23.5, IMG_BOTTOM = 11; // vw
+  const IMG_W = 20, IMG_H = 23.5, IMG_BOTTOM = 6; // vw
   const WORDS = { home: "Home", projects: "Projects", about: "About", contact: "Contact" };
 
   let nav, panel, cta, ctaLabel, word, list, links, socials, media;
@@ -36,20 +36,44 @@
   }
 
   /* ---------- diagonal wave wipe (top right to bottom left) ---------- */
-  function clipFor(p) {
-    // like the showreel wave: a wide front that mostly comes down from the top, tilted a little so the right side leads
+  function frontLine(p, dy) {
     const W = window.innerWidth, H = window.innerHeight, t = 0.2;
     const A = Math.min(W, H) * 0.22;
-    const y0 = -W * t - A + p * (H + W * t + 2 * A + 4);
+    const y0 = -W * t - A + p * (H + W * t + 2 * A + 4) + (dy || 0);
     const b = A * Math.sin(Math.PI * Math.min(1, Math.max(0, p)));
-    const N = 24, pts = [[-10, -6000], [W + 10, -6000]];
+    const N = 24, pts = [];
     for (let i = 0; i <= N; i++) {
       const x = W + 10 - (i * (W + 20)) / N, u = Math.min(1, Math.max(0, x / W));
       pts.push([x, y0 + x * t + b * (1 - (2 * u - 1) * (2 * u - 1))]);
     }
-    return "polygon(" + pts.map((a) => a[0].toFixed(1) + "px " + a[1].toFixed(1) + "px").join(",") + ")";
+    return pts;
   }
-  function renderWipe() { panel.style.clipPath = clipFor(wipe.p); }
+  const poly = (pts) => "polygon(" + pts.map((a) => a[0].toFixed(1) + "px " + a[1].toFixed(1) + "px").join(",") + ")";
+  function clipFor(p) {
+    // like the showreel wave: a wide front that mostly comes down from the top, tilted a little so the right side leads
+    const W = window.innerWidth;
+    return poly([[-10, -6000], [W + 10, -6000]].concat(frontLine(p)));
+  }
+  // light on the front: 7 translucent bands, each running from the front back by a growing distance, so the edge is brightest and fades behind it
+  let shades = null;
+  function renderShade(p) {
+    if (!panel) return;
+    if (!shades) {
+      shades = [];
+      for (let k = 0; k < 7; k++) { const d = document.createElement("div"); d.className = "menu_shade"; d.setAttribute("aria-hidden", "true"); panel.insertBefore(d, panel.firstChild); shades.push(d); }
+    }
+    const on = p > 0.002 && p < 0.998;
+    const A = Math.min(window.innerWidth, window.innerHeight) * 0.22;
+    const edge = Math.sin(Math.PI * Math.min(1, Math.max(0, p))); // fades in and out with the wipe
+    shades.forEach((d, k) => {
+      d.style.display = on ? "block" : "none";
+      if (!on) return;
+      const dist = A * 0.14 * (k + 1) * (k + 1) / 3.2 + 6;
+      d.style.opacity = (0.035 * Math.pow(edge, 0.6)).toFixed(4);
+      d.style.clipPath = poly(frontLine(p, 0).concat(frontLine(p, -dist).reverse()));
+    });
+  }
+  function renderWipe() { panel.style.clipPath = clipFor(wipe.p); renderShade(wipe.p); }
 
   /* ---------- small layouts: the word fills the width of the grid ---------- */
   let wordRatio = 0; // width of "Menu" at a 100px font, measured once the font is there
@@ -135,7 +159,7 @@
       vec2 a = q.xy * 2.0;
       float wx = pow(smoothstep(-1.0, 1.0, a.x * sign(uBend.x)), 2.0);
       float wy = pow(smoothstep(-1.0, 1.0, a.y * sign(uBend.y)), 2.0);
-      float z = (abs(uBend.x) * wx * uSize.x + abs(uBend.y) * wy * uSize.y) * 0.9;
+      float z = (abs(uBend.x) * wx * uSize.x + abs(uBend.y) * wy * uSize.y) * 1.25;
       // perspective around the card's own centre: the lifted edge grows, the card as a whole stays exactly where it is
       float s = 1.0 / (1.0 - z / (max(uSize.x, uSize.y) * 4.0));
       return vec3(q.xy * s, z);
@@ -241,8 +265,8 @@
     pvx += (rawvx - pvx) * Math.min(1, 0.3 * f); pvy += (rawvy - pvy) * Math.min(1, 0.3 * f);
     // the card only bends, it never moves. Vertical is the stronger axis, horizontal stays subtle.
     // lean: where the cursor sits along the row (x) and the screen (y); velocity adds a little on top (scene y points up)
-    const tx = Math.max(-0.5, Math.min(0.5, (rowActive ? nx * 0.4 : 0)));
-    const ty = Math.max(-0.9, Math.min(0.9, (rowActive ? -ny * 0.75 : 0) - pvy / 3500 + gl.kick));
+    const tx = Math.max(-0.7, Math.min(0.7, (rowActive ? nx * 0.6 : 0)));
+    const ty = Math.max(-1.1, Math.min(1.1, (rowActive ? -ny * 1.0 : 0) - pvy / 3500 + gl.kick));
     gl.bx += (tx - gl.bx) * Math.min(1, 0.09 * f);
     gl.by += (ty - gl.by) * Math.min(1, 0.09 * f);
     let live = false;
@@ -260,7 +284,7 @@
     if (it.tw) it.tw.kill();
     it.shown = true;
     it.u.uA.value = -0.2; it.u.uB.value = -0.2;
-    gl.kick = 0.4; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
+    gl.kick = 0.55; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
     it.tw = gsap.to(it.u.uB, { value: 1.2, duration: reduced ? 0 : 0.75, ease: "power3.out" });
     startLoop();
   }
@@ -383,7 +407,7 @@
     wipeTween = gsap.to(wipe, { p: 1, duration: reduced ? 0 : 1.3, ease: "power2.out", onUpdate: renderWipe, onComplete: () => { panel.style.clipPath = "none"; nav.removeAttribute("data-menu-busy"); } });
     // beat 1: panel. beat 2: the big word. beat 3: the labels (and contact options on small layouts)
     introTl = gsap.timeline();
-    const T2 = reduced ? 0 : 0.5, T3 = reduced ? 0 : 1.05;
+    const T2 = reduced ? 0 : 0.5, T3 = reduced ? 0 : 0.78;
     introTl.to(texts, { yPercent: 0, duration: reduced ? 0 : 0.8, ease: "power4.out", stagger: 0.07 }, T3);
     if (!hoverMode()) {
       if (socials) introTl.to(qa(".menu_social", socials), { y: 0, opacity: 1, duration: 0.7, ease: "power4.out", stagger: 0.06 }, T3 + 0.2);
