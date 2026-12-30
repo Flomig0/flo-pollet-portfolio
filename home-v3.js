@@ -1311,6 +1311,8 @@
     });
     const STEP = 90; // px the pointer travels between two images
     const HOLD = 0.22; // seconds an image stays fully visible
+    const SHRINK = 0.14; // each step back along the trail takes this much off the size
+    const SHRINK_MIN = 0.4; // the oldest pictures never get smaller than this
     const DRIFT = 0; // px the picture travels on in the pointer's direction (was 26)
     const FADE = 0.14; // and how fast it is gone: a quick cut, not a visible fade
     const BEND = 0.5; // the fold when an image lands at a slow pace; it grows with the pointer speed (the prints in the pile go up to 1.25)
@@ -1395,7 +1397,7 @@
         mesh.visible = false;
         mesh.frustumCulled = false;
         layer.scene.add(mesh);
-        const it = { mesh, mat, w, h, layer, on: false, tl: null, dir: { x: 0, y: -1 }, base: { x: 0, y: 0 }, st: { a: 0, bend: 0, drift: 0 } };
+        const it = { mesh, mat, w, h, layer, on: false, tl: null, dir: { x: 0, y: -1 }, base: { x: 0, y: 0 }, sc: { s: 1 }, order: 0, st: { a: 0, bend: 0, drift: 0 } };
         const src = pick(el, w * 2 * dpr);
         if (src) {
           loadTexRetry(loader, src, (tex) => {
@@ -1424,6 +1426,7 @@
             it.mesh.rotation.x = -k * it.dir.y;
             it.mesh.rotation.y = -k * it.dir.x;
             // the picture keeps a little of the pointer's momentum and slides on in the same direction while it settles
+            it.mesh.scale.setScalar(it.sc.s);
             it.mesh.position.set(it.base.x + it.dir.x * DRIFT * it.st.drift, it.base.y + it.dir.y * DRIFT * it.st.drift, 0);
           });
           l.renderer.render(l.scene, l.camera);
@@ -1444,6 +1447,14 @@
         it.on = true;
         it.mesh.visible = true;
         it.mesh.renderOrder = ++z;
+        it.order = z;
+        gsap.killTweensOf(it.sc);
+        it.sc.s = 1;
+        // the trail tapers: the newest picture is full size, every older one still on screen steps down a little more
+        items
+          .filter((o) => o.on && o !== it)
+          .sort((p, q) => q.order - p.order)
+          .forEach((o, r) => gsap.to(o.sc, { s: Math.max(SHRINK_MIN, 1 - SHRINK * (r + 1)), duration: 0.35, ease: "power3.out", overwrite: true }));
         const px = Math.max(0, Math.min(box.w - it.w, x - it.w / 2));
         const py = Math.max(0, Math.min(box.h - it.h, y - it.h / 2));
         it.base.x = px + it.w / 2 - box.w / 2;
