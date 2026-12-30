@@ -160,20 +160,23 @@
     // small cylinder, so a strong bend shows the back of the card. Along one axis; v is the coordinate toward the curling edge.
     vec2 curl(float v, float S, float amt) {
       float b = clamp(amt, 0.0, 1.0);
-      float c = 0.5 * S * b;               // how much of the card curls
-      float r = 0.16 * S;                  // radius of the roll
+      float c = 0.55 * S * b;              // how much of the card curls
+      float r = 0.175 * S;                 // radius of the roll: a full bend turns the edge right over
       float h = 0.5 * S - c;               // hinge
       if (v <= h) return vec2(v, 0.0);
       float phi = (v - h) / r;
       return vec2(h + r * sin(phi), r * (1.0 - cos(phi)));
     }
     // q is the unit plane (-0.5..0.5); the mesh is scaled to the card size afterwards. Returns the position in px (x, y, z).
+    // The fold runs along the direction of the bend, so a corner bend folds the card on a diagonal hinge.
     vec3 deform(vec3 q) {
       vec2 p = q.xy * uSize;
-      float sx = uBend.x < 0.0 ? -1.0 : 1.0, sy = uBend.y < 0.0 ? -1.0 : 1.0;
-      vec2 cx = curl(p.x * sx, uSize.x, abs(uBend.x));
-      vec2 cy = curl(p.y * sy, uSize.y, abs(uBend.y));
-      vec3 o = vec3(cx.x * sx, cy.x * sy, cx.y + cy.y);
+      float m = length(uBend);
+      vec2 u = m > 0.0001 ? uBend / m : vec2(0.0, 1.0);
+      float S = abs(u.x) * uSize.x + abs(u.y) * uSize.y;   // length of the card measured along the fold direction
+      float v = dot(p, u);
+      vec2 cv = curl(v, S, m * 1.1);
+      vec3 o = vec3(p + u * (cv.x - v), cv.y);
       float s = 1.0 / (1.0 - o.z / (max(uSize.x, uSize.y) * 5.0)); // slight perspective around the card's own centre
       o.xy *= s;
       return o;
@@ -417,10 +420,10 @@
     gsap.set(texts, { yPercent: 150 });
     if (!hoverMode() && socials) gsap.set(qa(".menu_social", socials), { y: 24, opacity: 0 });
     if (window.SplitText && !reduced) { splitWord(); if (wordSplit) gsap.set(wordSplit.chars, { yPercent: 110 }); }
-    wipeTween = gsap.to(wipe, { p: 1, duration: reduced ? 0 : 1.3, ease: "power2.out", onUpdate: renderWipe, onComplete: () => { panel.style.clipPath = "none"; nav.removeAttribute("data-menu-busy"); } });
+    wipeTween = gsap.to(wipe, { p: 1, duration: reduced ? 0 : 0.95, ease: "power2.out", onUpdate: renderWipe, onComplete: () => { panel.style.clipPath = "none"; nav.removeAttribute("data-menu-busy"); } });
     // beat 1: panel. beat 2: the big word. beat 3: the labels (and contact options on small layouts)
     introTl = gsap.timeline();
-    const T2 = reduced ? 0 : 0.5, T3 = reduced ? 0 : 0.78;
+    const T2 = reduced ? 0 : 0.36, T3 = reduced ? 0 : 0.58;
     introTl.to(texts, { yPercent: 0, duration: reduced ? 0 : 0.8, ease: "power4.out", stagger: 0.07 }, T3);
     if (!hoverMode()) {
       if (socials) introTl.to(qa(".menu_social", socials), { y: 0, opacity: 1, duration: 0.7, ease: "power4.out", stagger: 0.06 }, T3 + 0.2);
@@ -436,7 +439,7 @@
     setCtaLabel("Menu");
     if (wipeTween) wipeTween.kill();
     if (wipe.p >= 1) { wipe.p = 1; renderWipe(); }
-    wipeTween = gsap.to(wipe, { p: 0, duration: reduced ? 0 : 0.9, ease: "power3.in", onUpdate: renderWipe, onComplete: () => {
+    wipeTween = gsap.to(wipe, { p: 0, duration: reduced ? 0 : 0.7, ease: "power3.in", onUpdate: renderWipe, onComplete: () => {
       nav.removeAttribute("data-menu-busy");
       active = null; setWord("Menu", true); links.forEach((l) => l.classList.remove("is-dim"));
       Object.values((gl && gl.items) || {}).forEach((it) => { if (it.tw) it.tw.kill(); it.u.uA.value = -0.2; it.u.uB.value = -0.2; it.shown = false; });
