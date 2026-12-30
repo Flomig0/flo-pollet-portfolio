@@ -78,7 +78,8 @@
       ".v2-hero [data-v2-title]{display:flex;justify-content:space-between;align-items:flex-end;width:100%;margin:0;font-size:var(--v2-mark-fs);line-height:.78;letter-spacing:-.035em;font-variation-settings:'wght' var(--v2-mark-w);font-weight:var(--v2-mark-w);text-align:left;text-transform:uppercase;white-space:nowrap}" +
       ".v2-mark__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
       ".v2-mark__l,.v2-mark__r{display:flex;align-items:flex-start;will-change:transform}" +
-      ".v2-mark__r{margin-right:var(--v2-ink-r, 0em);text-transform:none}" +
+      ".v2-mark__l{margin-left:var(--v2-ink-l, 0px)}" +
+      ".v2-mark__r{margin-right:var(--v2-ink-r, 0px);text-transform:none}" +
       ".v2-mark__o{display:flex;transform-origin:50% 55%}" +
       ".v2-mark__c{display:flex;width:0;font-size:var(--v2-c-size);margin-left:var(--v2-c-gap);transform:translateY(var(--v2-c-y));transform-origin:30% 50%;white-space:nowrap}" +
       ".v2-mark__ch{display:block;overflow:hidden;padding:.14em .02em 0;margin:-.14em -.02em 0}" +
@@ -88,17 +89,6 @@
       "[data-v2-intro] .v2-line-mask{overflow:hidden}" +
       "@media (max-width:767px){.v2-hero .home-bio_container{padding-top:80px}}";
     document.head.appendChild(css);
-
-    const setFinal = () => {
-      const phone = window.innerWidth < 768;
-      // phone: the carousel leaves room for the type above it; desktop is unchanged
-      const share = phone ? 40 : 44;
-      const minH = phone ? 300 : 340;
-      root.style.setProperty("--v2-car-final", "max(" + minH + "px, " + share + "svh)");
-    };
-    setFinal();
-    let rt;
-    window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(setFinal, 150); });
 
     // ---- build the layers from the H1 text ("FLO ’27"): every letter sits in its own mask ----
     const raw = (title.textContent || "FLO ’27").replace(/\s+/g, " ").trim();
@@ -137,21 +127,50 @@
     addLetters(rightWord, R);
     const rises = letters.concat([oI]);
 
-    // ---- optical alignment: the ink of the F sits as far from the left edge as the ink of the 7 from the right edge ----
-    const alignInk = () => {
+    // ---- optical alignment + sizes ----
+    // 1) The ink of the F lines up with the ink of the paragraph's first letter (same font, so the same side bearing, just at another size),
+    //    and the 7 sits the same distance from the right edge.
+    // 2) The carousel takes the height the screen leaves over. The gap between paragraph and mark never goes past a maximum, so on tall
+    //    screens it is the carousel that grows; below a minimum the carousel gives way.
+    let bearL = 0.05, bearR = 0.04; // em, measured from the font once it is loaded
+    const measureBearings = () => {
       try {
         const cs = getComputedStyle(title);
         const c = document.createElement("canvas").getContext("2d");
         c.font = "800 200px " + cs.fontFamily;
         const f = c.measureText("F");
         const sev = c.measureText(rightWord.slice(-1));
-        const leftBearing = Math.max(0, -f.actualBoundingBoxLeft) / 200; // em
-        const rightBearing = Math.max(0, sev.width - sev.actualBoundingBoxRight) / 200;
-        root.style.setProperty("--v2-ink-r", Math.max(0, leftBearing - rightBearing).toFixed(4) + "em");
+        bearL = Math.max(0, -f.actualBoundingBoxLeft) / 200;
+        bearR = Math.max(0, sev.width - sev.actualBoundingBoxRight) / 200;
       } catch (e) {}
     };
-    if (document.fonts && document.fonts.ready) document.fonts.ready.then(alignInk);
-    alignInk();
+    const fit = () => {
+      const phone = window.innerWidth < 768;
+      const fsMark = parseFloat(getComputedStyle(title).fontSize) || 0;
+      const fsIntro = intro ? parseFloat(getComputedStyle(intro).fontSize) || 0 : 0;
+      // ink margins in px
+      const inkL = fsIntro ? bearL * (fsIntro - fsMark) : 0; // pulls the F back so its ink meets the paragraph's ink
+      root.style.setProperty("--v2-ink-l", inkL.toFixed(2) + "px");
+      root.style.setProperty("--v2-ink-r", (bearL * (fsIntro || fsMark) - bearR * fsMark).toFixed(2) + "px");
+      // carousel height
+      const box = title.closest(".v2-header-container");
+      const cs = box ? getComputedStyle(box) : null;
+      const padV = cs ? (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) : 0;
+      const above = padV + (intro ? intro.offsetHeight : 0) + title.offsetHeight;
+      const vh = window.innerHeight;
+      const available = vh - 8 - above;
+      const base = Math.max(phone ? 300 : 340, vh * (phone ? 0.4 : 0.44));
+      const gapMax = phone ? 224 : 200;
+      const gapMin = phone ? 120 : 80;
+      const gap = Math.min(gapMax, Math.max(gapMin, available - base));
+      const car = Math.max(phone ? 240 : 280, available - gap);
+      root.style.setProperty("--v2-car-final", Math.round(car) + "px");
+    };
+    measureBearings();
+    fit();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { measureBearings(); fit(); });
+    let fitT;
+    window.addEventListener("resize", () => { clearTimeout(fitT); fitT = setTimeout(fit, 120); });
 
     // sep 0 = both layers together in the middle of the screen, sep 1 = pushed out to the edges.
     // Called on every frame of the tweens: the O turning into the © changes the width, so the pair re-centres itself.
