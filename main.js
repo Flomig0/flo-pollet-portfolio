@@ -1330,7 +1330,7 @@ async function initLiquidGlassCarousel() {
     const introState = { p: introMode ? 0 : 1 };
     // landing timeline in seconds: beat 1 rise 0 to 0.8, pause 0.35, beat 2 (title) 1.15 to 2.05, pause 0.35, beat 3 (growth) 2.4 to 3.7
     const T_BEAT2 = 1.15;
-    const T_BEAT3 = 2.4;
+    const T_BEAT3 = 1.9;
     const T_GROW = 1.3;
     const INTRO_SECONDS = growMode ? T_BEAT3 + T_GROW + 0.03 : 2.6;
     let settleFrames = 0;

@@ -1278,7 +1278,7 @@
       im.loading = "eager";
       im.decoding = "async";
     });
-    const STEP = 80; // px the pointer travels between two images
+    const STEP = 90; // px the pointer travels between two images
     const HOLD = 0.5; // seconds an image stays fully visible
     const FADE = 0.8;
     const BEND = 0.5; // the fold when an image lands (the prints in the pile go up to 1.25)
@@ -1309,7 +1309,7 @@
         renderer.setPixelRatio(dpr);
         renderer.setClearColor(0x000000, 0);
         const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
-        const layer = { canvas, renderer, scene: new THREE.Scene(), camera, active: 0, dirty: false };
+        const layer = { canvas, renderer, scene: new THREE.Scene(), camera, dirty: false };
         layer.size = () => {
           renderer.setSize(box.w, box.h, false);
           camera.aspect = box.w / box.h;
@@ -1362,7 +1362,7 @@
         mesh.visible = false;
         mesh.frustumCulled = false;
         layer.scene.add(mesh);
-        const it = { mesh, mat, w, h, layer, st: { a: 0, bend: 0 } };
+        const it = { mesh, mat, w, h, layer, on: false, tl: null, st: { a: 0, bend: 0 } };
         const src = pick(el, w * 2 * dpr);
         if (src) {
           loadTexRetry(loader, src, (tex) => {
@@ -1379,9 +1379,10 @@
       // only a layer that has something to show is drawn, and it is cleared once when its last image has gone
       const tick = () => {
         layers.forEach((l) => {
-          if (l.active <= 0 && !l.dirty) return;
+          const live = items.some((it) => it.layer === l && it.on);
+          if (!live && !l.dirty) return;
           items.forEach((it) => {
-            if (it.layer !== l || !it.mesh.visible) return;
+            if (it.layer !== l || !it.on) return;
             const u = it.mat.uniforms;
             u.uOpacity.value = it.st.a;
             u.uBend.value = it.st.bend;
@@ -1389,16 +1390,21 @@
             it.mesh.rotation.x = (0.3 * it.st.bend) / 1.25;
           });
           l.renderer.render(l.scene, l.camera);
-          l.dirty = l.active > 0;
+          l.dirty = live;
         });
       };
       gsap.ticker.add(tick);
       spawn = (x, y) => {
-        const it = items[idx];
-        idx = (idx + 1) % items.length;
-        if (!it.mat.uniforms.uTex.value) return;
-        gsap.killTweensOf(it.st);
-        if (!it.mesh.visible) it.layer.active++;
+        // the next picture of the pool whose texture has arrived (one that is still loading is skipped, not waited for)
+        let it = null;
+        for (let k = 0; k < items.length && !it; k++) {
+          const c = items[idx];
+          idx = (idx + 1) % items.length;
+          if (c.mat.uniforms.uTex.value) it = c;
+        }
+        if (!it) return;
+        if (it.tl) it.tl.kill();
+        it.on = true;
         it.mesh.visible = true;
         it.mesh.renderOrder = ++z;
         const px = Math.max(0, Math.min(box.w - it.w, x - it.w / 2));
@@ -1407,11 +1413,11 @@
         flip = -flip;
         it.st.a = 0;
         it.st.bend = BEND * flip;
-        gsap
+        it.tl = gsap
           .timeline({
             onComplete: () => {
+              it.on = false;
               it.mesh.visible = false;
-              it.layer.active = Math.max(0, it.layer.active - 1);
               it.layer.dirty = true; // one last draw to clear the canvas
             },
           })
