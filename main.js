@@ -106,6 +106,7 @@ const wipe = {
 // The menu's close animation is 0.7s, so 0.75 starts the wipe right after it finishes.
 const navCloseWait = 0.2;
 let pendingNavDelay = 0;
+let navHandedOver = false; // the nav element has been carried into the incoming page
 let fromMenu = false; // the page change was started from an open menu: the menu panel is the cover, no second wipe
 
 // The wave used by the menu panel, mirrored so it travels upward: a wide front, tilted so the right side leads, bulging in the middle,
@@ -185,9 +186,14 @@ function runPageLeaveAnimation(current, next) {
 
   // from the open menu: the menu panel already covers the screen, so the old page just goes
   if (fromMenu) {
-    // (the new page is left as it is: the menu, which sits inside it, must not be hidden with it)
-    tl.to({}, { duration: 0.15 }, 0);
-    return tl;
+    // The menu is the cover, and it sits inside the old page until the new one has arrived and the nav has been carried over;
+    // removing the old page any sooner would drop the menu and show the new page (title and all) before its animation.
+    return new Promise(resolve => {
+      const t0 = performance.now();
+      const iv = setInterval(() => {
+        if (navHandedOver || performance.now() - t0 > 8000) { clearInterval(iv); current.remove(); resolve(); }
+      }, 16);
+    });
   }
 
   if (!pageShades) pageShades = waveFX.makeShades(transitionPanel, pageTone(transitionPanel));
@@ -279,6 +285,7 @@ barba.hooks.beforeEnter(data => {
   const fresh = data.next && data.next.container && data.next.container.querySelector("nav.navigation");
   if (keep && fresh && keep !== fresh) {
     fresh.replaceWith(keep);
+    navHandedOver = true;
     try { initBarbaNavUpdate(data); } catch (e) {} // keep aria-current on the links in step with the new page
   }
 });
@@ -287,6 +294,7 @@ barba.hooks.beforeLeave(() => {
   const wasOpen = !!nav && nav.getAttribute("data-navigation-status") === "active";
 
   // an open menu stays as the cover and leaves with the new page (see runPageEnterAnimation); without motion it simply closes
+  navHandedOver = false;
   fromMenu = wasOpen && !reducedMotion && !!window.__menuExit;
   if (wasOpen && !fromMenu) nav.setAttribute("data-navigation-status", "not-active");
 
@@ -303,10 +311,34 @@ document.addEventListener("click", (e) => {
   }
 });
 
+// The home page runs its own script (home-v3.js) when the page loads, and Barba does not run page scripts, so going to Home is a real page
+// load. The open menu (or the wave, from a closed menu) covers the screen until the new page paints.
+const isHomeHref = (href) => { try { const u = new URL(href, location.href); return u.origin === location.origin && u.pathname.replace(/\/$/, "") === ""; } catch (e) { return false; } };
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a[href]");
+  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || a.target === "_blank") return;
+  if (!isHomeHref(a.href) || location.pathname.replace(/\/$/, "") === "") return;
+  e.preventDefault(); e.stopPropagation();
+  const nav = document.querySelector("[data-navigation-status]");
+  const menuOpen = !!nav && nav.getAttribute("data-navigation-status") === "active";
+  const panel = document.querySelector("[data-transition-panel]");
+  if (menuOpen || reducedMotion || !panel) { location.assign(a.href); return; }
+  if (!pageShades) pageShades = waveFX.makeShades(panel, pageTone(panel));
+  gsap.set(panel, { yPercent: -100, autoAlpha: 1 });
+  panel.style.clipPath = waveFX.cover(0);
+  const r = { v: 0 };
+  gsap.to(r, {
+    v: 1, duration: wipe.cover, ease: "power2.out",
+    onUpdate: () => { panel.style.clipPath = waveFX.cover(r.v); waveFX.paintShades(pageShades, "cover", r.v); },
+    onComplete: () => location.assign(a.href)
+  });
+}, true);
+
 barba.init({
   debug: false, // Set to 'false' in production
   timeout: 7000,
   preventRunning: true,
+  prevent: ({ href }) => isHomeHref(href),
   transitions: [
     {
       name: "default",
