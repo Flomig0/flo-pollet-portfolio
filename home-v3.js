@@ -1278,42 +1278,53 @@
       im.loading = "eager";
       im.decoding = "async";
     });
-    const STEP = 100; // px the pointer travels between two images
+    const STEP = 80; // px the pointer travels between two images
     const HOLD = 0.5; // seconds an image stays fully visible
     const FADE = 0.8;
     const BEND = 0.5; // the fold when an image lands (the prints in the pile go up to 1.25)
     let idx = 0;
     let last = null;
-    const local = (e) => {
+    // the section's box is measured on resize and scroll, not on every mouse move
+    let box = { left: 0, top: 0, w: 1, h: 1 };
+    const measure = () => {
       const r = trail.getBoundingClientRect();
-      return { x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height };
+      box = { left: r.left, top: r.top, w: Math.max(1, Math.round(r.width)), h: Math.max(1, Math.round(r.height)) };
     };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { passive: true });
 
     let spawn = null;
     try {
       const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
-      const canvas = document.createElement("canvas");
-      Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none" });
-      trail.insertBefore(canvas, trail.firstChild);
-      const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setClearColor(0x000000, 0);
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
       const loader = new THREE.TextureLoader();
-      let W = 1;
-      let H = 1;
-      const resize = () => {
-        const r = trail.getBoundingClientRect();
-        W = Math.max(1, Math.round(r.width));
-        H = Math.max(1, Math.round(r.height));
-        renderer.setSize(W, H, false);
-        camera.aspect = W / H;
-        camera.position.z = H / 2 / Math.tan((camera.fov * Math.PI) / 360);
-        camera.updateProjectionMatrix();
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      // two layers: even images are drawn on a canvas behind the title, odd ones on a canvas in front of it
+      // (the title block sits at z-index 1 between them; the wrapper itself makes no stacking context)
+      const mkLayer = (z) => {
+        const canvas = document.createElement("canvas");
+        Object.assign(canvas.style, { position: "absolute", inset: "0", width: "100%", height: "100%", pointerEvents: "none", zIndex: String(z) });
+        trail.appendChild(canvas);
+        const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, powerPreference: "low-power" });
+        renderer.setPixelRatio(dpr);
+        renderer.setClearColor(0x000000, 0);
+        const camera = new THREE.PerspectiveCamera(30, 1, 10, 8000);
+        const layer = { canvas, renderer, scene: new THREE.Scene(), camera, active: 0, dirty: false };
+        layer.size = () => {
+          renderer.setSize(box.w, box.h, false);
+          camera.aspect = box.w / box.h;
+          camera.position.z = box.h / 2 / Math.tan((camera.fov * Math.PI) / 360);
+          camera.updateProjectionMatrix();
+          layer.dirty = true;
+        };
+        layer.size();
+        return layer;
       };
-      resize();
-      window.addEventListener("resize", resize);
+      const layers = [mkLayer(0), mkLayer(2)];
+      window.addEventListener("resize", () => {
+        measure();
+        layers.forEach((l) => l.size());
+      });
       const pick = (img, want) => {
         const set = (img.getAttribute("srcset") || "")
           .split(",")
@@ -1324,9 +1335,10 @@
         if (!set.length) return img.currentSrc || img.src;
         return (set.find((c) => c.w >= want) || set[set.length - 1]).url;
       };
-      const items = imgs.map((el) => {
-        const w = el.offsetWidth || 240;
-        const h = el.offsetHeight || 300;
+      const items = imgs.map((el, i) => {
+        const w = el.offsetWidth || 120;
+        const h = el.offsetHeight || 150;
+        const layer = layers[i % 2];
         const mat = new THREE.ShaderMaterial({
           vertexShader: VERT,
           fragmentShader: FRAG,
@@ -1346,38 +1358,39 @@
             uPar: { value: new THREE.Vector2(1, 0) },
           },
         });
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 24, 30), mat);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 12, 16), mat);
         mesh.visible = false;
         mesh.frustumCulled = false;
-        scene.add(mesh);
-        const it = { el, mesh, mat, w, h, st: { a: 0, bend: 0 } };
-        const src = pick(el, w * 2);
+        layer.scene.add(mesh);
+        const it = { mesh, mat, w, h, layer, st: { a: 0, bend: 0 } };
+        const src = pick(el, w * 2 * dpr);
         if (src) {
           loadTexRetry(loader, src, (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
-            tex.anisotropy = 4;
+            tex.generateMipmaps = true;
             mat.uniforms.uTex.value = tex;
             mat.uniforms.uImg.value = tex.image.width / tex.image.height;
           });
         }
         return it;
       });
-      let active = 0;
       let z = 0;
       let flip = 1;
-      const draw = () => {
-        items.forEach((it) => {
-          if (!it.mesh.visible) return;
-          const u = it.mat.uniforms;
-          u.uOpacity.value = it.st.a;
-          u.uBend.value = it.st.bend;
-          u.uDisp.value = Math.min(0.6, Math.abs(it.st.bend) * 0.5);
-          it.mesh.rotation.x = (0.3 * it.st.bend) / 1.25;
-        });
-        renderer.render(scene, camera);
-      };
+      // only a layer that has something to show is drawn, and it is cleared once when its last image has gone
       const tick = () => {
-        if (active > 0) draw();
+        layers.forEach((l) => {
+          if (l.active <= 0 && !l.dirty) return;
+          items.forEach((it) => {
+            if (it.layer !== l || !it.mesh.visible) return;
+            const u = it.mat.uniforms;
+            u.uOpacity.value = it.st.a;
+            u.uBend.value = it.st.bend;
+            u.uDisp.value = Math.min(0.6, Math.abs(it.st.bend) * 0.5);
+            it.mesh.rotation.x = (0.3 * it.st.bend) / 1.25;
+          });
+          l.renderer.render(l.scene, l.camera);
+          l.dirty = l.active > 0;
+        });
       };
       gsap.ticker.add(tick);
       spawn = (x, y) => {
@@ -1385,12 +1398,12 @@
         idx = (idx + 1) % items.length;
         if (!it.mat.uniforms.uTex.value) return;
         gsap.killTweensOf(it.st);
-        if (!it.mesh.visible) active++;
+        if (!it.mesh.visible) it.layer.active++;
         it.mesh.visible = true;
         it.mesh.renderOrder = ++z;
-        const px = Math.max(0, Math.min(W - it.w, x - it.w / 2));
-        const py = Math.max(0, Math.min(H - it.h, y - it.h / 2));
-        it.mesh.position.set(px + it.w / 2 - W / 2, -(py + it.h / 2 - H / 2), 0);
+        const px = Math.max(0, Math.min(box.w - it.w, x - it.w / 2));
+        const py = Math.max(0, Math.min(box.h - it.h, y - it.h / 2));
+        it.mesh.position.set(px + it.w / 2 - box.w / 2, -(py + it.h / 2 - box.h / 2), 0);
         flip = -flip;
         it.st.a = 0;
         it.st.bend = BEND * flip;
@@ -1398,7 +1411,8 @@
           .timeline({
             onComplete: () => {
               it.mesh.visible = false;
-              active = Math.max(0, active - 1);
+              it.layer.active = Math.max(0, it.layer.active - 1);
+              it.layer.dirty = true; // one last draw to clear the canvas
             },
           })
           .to(it.st, { a: 1, duration: 0.07, ease: "none" }, 0)
@@ -1413,23 +1427,23 @@
         const im = imgs[idx];
         idx = (idx + 1) % imgs.length;
         gsap.killTweensOf(im);
-        const r = trail.getBoundingClientRect();
-        const w = im.offsetWidth || 240;
-        const h = im.offsetHeight || 300;
-        gsap.set(im, { x: Math.max(0, Math.min(r.width - w, x - w / 2)), y: Math.max(0, Math.min(r.height - h, y - h / 2)), autoAlpha: 1 });
+        const w = im.offsetWidth || 120;
+        const h = im.offsetHeight || 150;
+        gsap.set(im, { x: Math.max(0, Math.min(box.w - w, x - w / 2)), y: Math.max(0, Math.min(box.h - h, y - h / 2)), autoAlpha: 1 });
         gsap.to(im, { autoAlpha: 0, duration: FADE, delay: HOLD, ease: "power2.out" });
       };
     }
 
+    const local = (e) => ({ x: e.clientX - box.left, y: e.clientY - box.top });
     section.addEventListener("mouseenter", (e) => {
-      const p = local(e);
-      last = { x: p.x, y: p.y };
+      measure();
+      last = local(e);
     });
     section.addEventListener("mousemove", (e) => {
       const p = local(e);
-      if (!last) last = { x: p.x, y: p.y };
+      if (!last) last = p;
       if (Math.hypot(p.x - last.x, p.y - last.y) < STEP) return;
-      last = { x: p.x, y: p.y };
+      last = p;
       spawn(p.x, p.y);
     });
     section.addEventListener("mouseleave", () => (last = null));
