@@ -1262,48 +1262,58 @@
     });
   }
 
-  // Closing section A ("Currently at Nespresso"). Hovering the big word reveals the workshop photo from behind a mask
-  // (clip-path wipe, bottom to top, ease-out), and it leaves the same way, upwards. The photo follows the cursor with
-  // a soft lag. Touch screens and phones have no hover, so there the photo simply sits under the word.
+  // Closing section ("Currently at: Nespresso"). On a mouse screen (desktop width) the pointer leaves a trail of brand images: every
+  // time it has travelled far enough, the next image of the pool appears under it (mask wipe, bottom to top), stays a moment and
+  // fades away while the trail moves on. Phones and tablets have no hover, so there the single photo under the word does the job (CSS only).
   function initClosing() {
-    const link = document.querySelector("[data-close-a-link]");
-    const photo = link && link.querySelector("[data-close-a-photo]");
-    if (!link || !photo) return;
-    const img = photo.querySelector("img");
-    if (!window.matchMedia("(hover: hover) and (min-width: 768px)").matches) {
-      gsap.set(photo, { position: "relative", left: "auto", top: "auto", width: "100%", aspectRatio: "4 / 3", clipPath: "none", marginTop: "1.25rem" });
-      return;
-    }
+    const box = document.querySelector("[data-close-a] .close-a_container");
+    const trail = box && box.querySelector("[data-close-a-trail]");
+    if (!box || !trail) return;
+    if (!window.matchMedia("(hover: hover) and (min-width: 992px)").matches) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const imgs = Array.from(trail.querySelectorAll("img"));
+    if (!imgs.length) return;
+    imgs.forEach((im) => {
+      im.loading = "eager";
+      im.decoding = "async";
+    });
     const HIDDEN = "inset(100% 0% 0% 0%)";
     const SHOWN = "inset(0% 0% 0% 0%)";
-    const GONE = "inset(0% 0% 100% 0%)";
-    gsap.set(photo, { clipPath: HIDDEN });
-    const xTo = gsap.quickTo(photo, "x", { duration: 0.7, ease: "power3.out" });
-    const yTo = gsap.quickTo(photo, "y", { duration: 0.7, ease: "power3.out" });
-    const spot = (e) => {
-      const r = link.getBoundingClientRect();
-      const w = photo.offsetWidth;
-      const h = photo.offsetHeight;
-      return {
-        x: Math.max(0, Math.min(r.width - w, e.clientX - r.left - w / 2)),
-        y: Math.max(-h * 0.3, Math.min(r.height - h * 0.7, e.clientY - r.top - h / 2)),
-      };
+    gsap.set(imgs, { autoAlpha: 0, clipPath: HIDDEN });
+    let idx = 0;
+    let z = 1;
+    let last = null;
+    const STEP = 110; // px the pointer travels between two images
+    const spawn = (x, y) => {
+      const im = imgs[idx];
+      idx = (idx + 1) % imgs.length;
+      gsap.killTweensOf(im);
+      const w = im.offsetWidth || 240;
+      const h = im.offsetHeight || 300;
+      const r = trail.getBoundingClientRect();
+      const px = Math.max(0, Math.min(r.width - w, x - w / 2));
+      const py = Math.max(0, Math.min(r.height - h, y - h / 2));
+      gsap.set(im, { x: px, y: py, zIndex: ++z, autoAlpha: 1, clipPath: HIDDEN, scale: 1.12, rotation: 0 });
+      gsap
+        .timeline()
+        .to(im, { clipPath: SHOWN, scale: 1, duration: 0.7, ease: "expo.out" }, 0)
+        .to(im, { autoAlpha: 0, scale: 0.94, duration: 0.8, ease: "power2.out" }, 0.55)
+        .set(im, { clipPath: HIDDEN });
     };
-    link.addEventListener("mouseenter", (e) => {
-      const p = spot(e);
-      gsap.killTweensOf(photo, "clipPath");
-      gsap.set(photo, { x: p.x, y: p.y, clipPath: HIDDEN });
-      gsap.to(photo, { clipPath: SHOWN, duration: 0.9, ease: "expo.out" });
-      if (img) gsap.fromTo(img, { scale: 1.2 }, { scale: 1, duration: 1.1, ease: "expo.out", overwrite: true });
+    box.addEventListener("mouseenter", (e) => {
+      const r = trail.getBoundingClientRect();
+      last = { x: e.clientX - r.left, y: e.clientY - r.top };
     });
-    link.addEventListener("mousemove", (e) => {
-      const p = spot(e);
-      xTo(p.x);
-      yTo(p.y);
+    box.addEventListener("mousemove", (e) => {
+      const r = trail.getBoundingClientRect();
+      const x = e.clientX - r.left;
+      const y = e.clientY - r.top;
+      if (!last) last = { x, y };
+      if (Math.hypot(x - last.x, y - last.y) < STEP) return;
+      last = { x, y };
+      spawn(x, y);
     });
-    link.addEventListener("mouseleave", () => {
-      gsap.to(photo, { clipPath: GONE, duration: 0.6, ease: "power3.out", overwrite: "auto", onComplete: () => gsap.set(photo, { clipPath: HIDDEN }) });
-    });
+    box.addEventListener("mouseleave", () => (last = null));
   }
 
   function start() {
