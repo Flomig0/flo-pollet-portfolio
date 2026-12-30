@@ -1262,6 +1262,37 @@
     });
   }
 
+  // Same fold as the prints (VERT), but the fold runs along the direction the pointer was travelling: the leading edge of the picture
+  // opens out toward you, the trailing edge stays flat. uDir is a unit vector in screen space (y up).
+  const TRAIL_VERT = `
+    uniform vec2 uSize, uDir;
+    uniform float uBend, uLens, uH;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec3 deform(vec3 p) {
+      float half_ = 0.5 * (abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y);
+      float t = dot(p.xy, uDir) / max(half_, 1.0); // -1 trailing edge ... 1 leading edge
+      float wb = pow(clamp(0.5 + 0.5 * t, 0.0, 1.0), 2.0);
+      float A = uBend;
+      vec2 perp = vec2(-uDir.y, uDir.x);
+      p.xy += perp * dot(p.xy, perp) * wb * A * 0.55;
+      p.z += wb * A * uSize.x * 0.95;
+      p.xy += uDir * wb * A * half_ * 0.24;
+      return p;
+    }
+
+    void main() {
+      vUv = uv;
+      float e = 0.01;
+      vec3 p0 = deform(position);
+      vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0));
+      vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0));
+      vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+    }
+  `;
+
   // Closing section ("Currently at: Nespresso"). On a mouse screen (desktop width) the pointer leaves a trail of brand images over
   // the whole section: every time it has travelled far enough, the next image of the pool pops in under it and fades away while the
   // trail moves on. The images are drawn in WebGL with the same paper fold as the prints (a soft bend that relaxes as they land).
@@ -1279,9 +1310,10 @@
       im.decoding = "async";
     });
     const STEP = 90; // px the pointer travels between two images
-    const HOLD = 0.5; // seconds an image stays fully visible
-    const FADE = 0.8;
-    const BEND = 0.5; // the fold when an image lands (the prints in the pile go up to 1.25)
+    const HOLD = 0.22; // seconds an image stays fully visible
+    const DRIFT = 26; // px the picture travels on in the pointer's direction
+    const FADE = 0.14; // and how fast it is gone: a quick cut, not a visible fade
+    const BEND = 0.5; // the fold when an image lands at a slow pace; it grows with the pointer speed (the prints in the pile go up to 1.25)
     let idx = 0;
     let last = null;
     // the section's box is measured on resize and scroll, not on every mouse move
@@ -1340,12 +1372,13 @@
         const h = el.offsetHeight || 150;
         const layer = layers[i % 2];
         const mat = new THREE.ShaderMaterial({
-          vertexShader: VERT,
+          vertexShader: TRAIL_VERT,
           fragmentShader: FRAG,
           side: THREE.DoubleSide,
           transparent: true,
           depthTest: false,
           uniforms: {
+            uDir: { value: new THREE.Vector2(0, -1) },
             uTex: { value: null },
             uSize: { value: new THREE.Vector2(w, h) },
             uImg: { value: 1 },
@@ -1362,7 +1395,7 @@
         mesh.visible = false;
         mesh.frustumCulled = false;
         layer.scene.add(mesh);
-        const it = { mesh, mat, w, h, layer, on: false, tl: null, st: { a: 0, bend: 0 } };
+        const it = { mesh, mat, w, h, layer, on: false, tl: null, dir: { x: 0, y: -1 }, base: { x: 0, y: 0 }, st: { a: 0, bend: 0, drift: 0 } };
         const src = pick(el, w * 2 * dpr);
         if (src) {
           loadTexRetry(loader, src, (tex) => {
@@ -1387,14 +1420,18 @@
             u.uOpacity.value = it.st.a;
             u.uBend.value = it.st.bend;
             u.uDisp.value = Math.min(0.6, Math.abs(it.st.bend) * 0.5);
-            it.mesh.rotation.x = (0.3 * it.st.bend) / 1.25;
+            const k = (0.3 * it.st.bend) / 1.25; // tilts the leading edge toward you, around the axis across the travel direction
+            it.mesh.rotation.x = -k * it.dir.y;
+            it.mesh.rotation.y = -k * it.dir.x;
+            // the picture keeps a little of the pointer's momentum and slides on in the same direction while it settles
+            it.mesh.position.set(it.base.x + it.dir.x * DRIFT * it.st.drift, it.base.y + it.dir.y * DRIFT * it.st.drift, 0);
           });
           l.renderer.render(l.scene, l.camera);
           l.dirty = live;
         });
       };
       gsap.ticker.add(tick);
-      spawn = (x, y) => {
+      spawn = (x, y, dx, dy, amp) => {
         // the next picture of the pool whose texture has arrived (one that is still loading is skipped, not waited for)
         let it = null;
         for (let k = 0; k < items.length && !it; k++) {
@@ -1409,10 +1446,15 @@
         it.mesh.renderOrder = ++z;
         const px = Math.max(0, Math.min(box.w - it.w, x - it.w / 2));
         const py = Math.max(0, Math.min(box.h - it.h, y - it.h / 2));
-        it.mesh.position.set(px + it.w / 2 - box.w / 2, -(py + it.h / 2 - box.h / 2), 0);
-        flip = -flip;
+        it.base.x = px + it.w / 2 - box.w / 2;
+        it.base.y = -(py + it.h / 2 - box.h / 2);
+        // direction of travel in scene space (screen y points down, scene y points up)
+        it.dir.x = dx;
+        it.dir.y = -dy;
+        it.mat.uniforms.uDir.value.set(it.dir.x, it.dir.y);
         it.st.a = 0;
-        it.st.bend = BEND * flip;
+        it.st.bend = amp;
+        it.st.drift = 0;
         it.tl = gsap
           .timeline({
             onComplete: () => {
@@ -1421,9 +1463,10 @@
               it.layer.dirty = true; // one last draw to clear the canvas
             },
           })
-          .to(it.st, { a: 1, duration: 0.07, ease: "none" }, 0)
+          .to(it.st, { a: 1, duration: 0.05, ease: "none" }, 0)
           .to(it.st, { bend: 0, duration: 1.1, ease: "expo.out" }, 0)
-          .to(it.st, { a: 0, duration: FADE, ease: "power2.out" }, HOLD);
+          .to(it.st, { drift: 1, duration: 1.1, ease: "expo.out" }, 0)
+          .to(it.st, { a: 0, duration: FADE, ease: "power1.in" }, HOLD);
       };
     } catch (e) {
       console.warn("home-v3 closing gl", e);
@@ -1441,16 +1484,25 @@
     }
 
     const local = (e) => ({ x: e.clientX - box.left, y: e.clientY - box.top });
+    let lastT = 0;
     section.addEventListener("mouseenter", (e) => {
       measure();
       last = local(e);
+      lastT = performance.now();
     });
     section.addEventListener("mousemove", (e) => {
       const p = local(e);
       if (!last) last = p;
-      if (Math.hypot(p.x - last.x, p.y - last.y) < STEP) return;
+      const dist = Math.hypot(p.x - last.x, p.y - last.y);
+      if (dist < STEP) return;
+      const now = performance.now();
+      const speed = dist / Math.max(0.016, (now - lastT) / 1000); // px per second since the previous picture
+      const dx = (p.x - last.x) / dist;
+      const dy = (p.y - last.y) / dist;
       last = p;
-      spawn(p.x, p.y);
+      lastT = now;
+      // a slow drift gives a gentle fold, a quick flick a stronger one
+      spawn(p.x, p.y, dx, dy, Math.min(0.85, BEND * (0.7 + speed / 2200)));
     });
     section.addEventListener("mouseleave", () => (last = null));
   }
