@@ -1115,29 +1115,36 @@
     });
   }
 
-  // Same fold as the prints (VERT), but the fold runs along the direction the pointer was travelling: the leading edge of the picture
-  // opens out toward you, the trailing edge stays flat. uDir is a unit vector in screen space (y up).
+  // The same paper fold as the menu images: the edge on the side the pointer was travelling toward curls up and over like a sheet of
+  // paper (past a hinge line the picture wraps a small cylinder, so a strong fold shows the white back). uDir is a unit vector in
+  // screen space (y up), uBend how far the fold is turned (0 = flat). A diagonal direction folds the picture on a diagonal hinge.
   const TRAIL_VERT = `
     uniform vec2 uSize, uDir;
     uniform float uBend, uLens, uH;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
-    vec3 deform(vec3 p) {
-      float half_ = 0.5 * (abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y);
-      float t = dot(p.xy, uDir) / max(half_, 1.0); // -1 trailing edge ... 1 leading edge
-      float wb = pow(clamp(0.5 + 0.5 * t, 0.0, 1.0), 2.0);
-      float A = uBend;
-      vec2 perp = vec2(-uDir.y, uDir.x);
-      p.xy += perp * dot(p.xy, perp) * wb * A * 0.55;
-      p.z += wb * A * uSize.x * 0.95;
-      p.xy += uDir * wb * A * half_ * 0.24;
-      return p;
+    vec2 curl(float v, float S, float amt) {
+      float b = clamp(amt, 0.0, 1.0);
+      float c = 0.55 * S * b;
+      float r = 0.175 * S;
+      float h = 0.5 * S - c;
+      if (v <= h) return vec2(v, 0.0);
+      float phi = (v - h) / r;
+      return vec2(h + r * sin(phi), r * (1.0 - cos(phi)));
+    }
+
+    vec3 deform(vec3 q) {
+      vec2 p = q.xy;
+      float S = abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y;
+      float v = dot(p, uDir);
+      vec2 cv = curl(v, S, uBend * 1.1);
+      return vec3(p + uDir * (cv.x - v), cv.y);
     }
 
     void main() {
       vUv = uv;
-      float e = 0.01;
+      float e = 0.004;
       vec3 p0 = deform(position);
       vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0));
       vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0));
@@ -1162,13 +1169,15 @@
       im.loading = "eager";
       im.decoding = "async";
     });
-    const STEP = 90; // px the pointer travels between two images
-    const HOLD = 0.22; // seconds an image stays fully visible
+    const STEP = 140; // px the pointer travels between two images
+    const MAX_LIVE = 4; // never more than this many pictures on screen: the oldest is cut away as a new one lands
+    const RATIOS = [4 / 5, 9 / 10, 1]; // width / height of the pictures, cycled through the pool
+    const HOLD = 0.16; // seconds an image stays fully visible
     const SHRINK = 0.06; // each step back along the trail takes this much off the size
     const SHRINK_MIN = 0.72; // the oldest pictures never get smaller than this
     const DRIFT = 0; // px the picture travels on in the pointer's direction (was 26)
-    const FADE = 0.14; // and how fast it is gone: a quick cut, not a visible fade
-    const BEND = 0.5; // the fold when an image lands at a slow pace; it grows with the pointer speed (the prints in the pile go up to 1.25)
+    const FADE = 0.12; // and how fast it is gone: a quick cut, not a visible fade
+    const BEND = 0.75; // the fold when an image lands at a slow pace; it grows with the pointer speed (full turn at 1)
     let idx = 0;
     let last = null;
     // the section's box is measured on resize and scroll, not on every mouse move
@@ -1224,7 +1233,7 @@
       };
       const items = imgs.map((el, i) => {
         const w = el.offsetWidth || 120;
-        const h = el.offsetHeight || 150;
+        const h = Math.round(w / RATIOS[i % RATIOS.length]);
         const layer = layers[i % 2];
         const mat = new THREE.ShaderMaterial({
           vertexShader: TRAIL_VERT,
@@ -1246,7 +1255,7 @@
             uPar: { value: new THREE.Vector2(1, 0) },
           },
         });
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 12, 16), mat);
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 48, 60), mat);
         mesh.visible = false;
         mesh.frustumCulled = false;
         layer.scene.add(mesh);
@@ -1274,10 +1283,7 @@
             const u = it.mat.uniforms;
             u.uOpacity.value = it.st.a;
             u.uBend.value = it.st.bend;
-            u.uDisp.value = Math.min(0.6, Math.abs(it.st.bend) * 0.5);
-            const k = (0.3 * it.st.bend) / 1.25; // tilts the leading edge toward you, around the axis across the travel direction
-            it.mesh.rotation.x = -k * it.dir.y;
-            it.mesh.rotation.y = -k * it.dir.x;
+            u.uDisp.value = 0;
             // the picture keeps a little of the pointer's momentum and slides on in the same direction while it settles
             it.mesh.scale.setScalar(it.sc.s);
             it.mesh.position.set(it.base.x + it.dir.x * DRIFT * it.st.drift, it.base.y + it.dir.y * DRIFT * it.st.drift, 0);
@@ -1297,6 +1303,24 @@
         }
         if (!it) return;
         if (it.tl) it.tl.kill();
+        // keep the trail short: when too many pictures are up, the oldest ones are cut away fast
+        items
+          .filter((o) => o.on && o !== it)
+          .sort((p, q) => q.order - p.order)
+          .slice(MAX_LIVE - 1)
+          .forEach((o) => {
+            if (o.tl) o.tl.kill();
+            o.tl = gsap.to(o.st, {
+              a: 0,
+              duration: 0.08,
+              ease: "none",
+              onComplete: () => {
+                o.on = false;
+                o.mesh.visible = false;
+                o.layer.dirty = true;
+              },
+            });
+          });
         it.on = true;
         it.mesh.visible = true;
         it.mesh.renderOrder = ++z;
@@ -1366,7 +1390,7 @@
       last = p;
       lastT = now;
       // a slow drift gives a gentle fold, a quick flick a stronger one
-      spawn(p.x, p.y, dx, dy, Math.min(0.85, BEND * (0.7 + speed / 2200)));
+      spawn(p.x, p.y, dx, dy, Math.min(1, BEND * (0.7 + speed / 2200)));
     });
     section.addEventListener("mouseleave", () => (last = null));
   }
