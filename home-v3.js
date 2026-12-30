@@ -1311,8 +1311,8 @@
     });
     const STEP = 90; // px the pointer travels between two images
     const HOLD = 0.22; // seconds an image stays fully visible
-    const SHRINK = 0.14; // each step back along the trail takes this much off the size
-    const SHRINK_MIN = 0.4; // the oldest pictures never get smaller than this
+    const SHRINK = 0.06; // each step back along the trail takes this much off the size
+    const SHRINK_MIN = 0.72; // the oldest pictures never get smaller than this
     const DRIFT = 0; // px the picture travels on in the pointer's direction (was 26)
     const FADE = 0.14; // and how fast it is gone: a quick cut, not a visible fade
     const BEND = 0.5; // the fold when an image lands at a slow pace; it grows with the pointer speed (the prints in the pile go up to 1.25)
