@@ -243,17 +243,17 @@
       done[b] = 1;
       if (b === 1) {
         // the carousel cards appear small; the letters rise out of their masks, one after the other
-        gsap.to(rises, { yPercent: 0, duration: 0.8, ease: "power4.out", stagger: 0.045, delay: 0.1 });
+        gsap.to(rises, { yPercent: 0, duration: 0.7, ease: "expo.out", stagger: 0.045, delay: 0.1 });
       } else if (b === 2) {
         // the O shrinks away while the © grows in: both fast, one quick fade each
-        gsap.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.3, ease: "power3.out" });
-        gsap.to(oWrap, { width: 0, duration: 0.4, ease: "power3.out", onUpdate: layout });
-        gsap.to(cWrap, { width: "auto", duration: 0.4, ease: "power3.out", onUpdate: layout });
-        gsap.to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.35, ease: "power3.out", delay: 0.06 });
+        gsap.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.2, ease: "expo.out" });
+        gsap.to(oWrap, { width: 0, duration: 0.3, ease: "expo.out", onUpdate: layout });
+        gsap.to(cWrap, { width: "auto", duration: 0.3, ease: "expo.out", onUpdate: layout });
+        gsap.to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.25, ease: "expo.out", delay: 0.05 });
       } else if (b === 3) {
         // the layers push out to the edges while the carousel grows, then the paragraph lines come up
-        gsap.to(pose, { sep: 1, duration: 1.3, ease: "power4.out", onUpdate: layout });
-        if (lineSplit) gsap.to(lineSplit.lines, { yPercent: 0, duration: 0.8, ease: "power3.out", stagger: 0.08, delay: 0.55, onComplete: () => lineSplit.revert() });
+        gsap.to(pose, { sep: 1, duration: 1.2, ease: "expo.out", onUpdate: layout });
+        if (lineSplit) gsap.to(lineSplit.lines, { yPercent: 0, duration: 0.7, ease: "expo.out", stagger: 0.08, delay: 0, onComplete: () => lineSplit.revert() });
       } else if (b === 4) {
         unlock(); // the landing animation is done
       }
