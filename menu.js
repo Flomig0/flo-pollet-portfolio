@@ -10,7 +10,7 @@
   const hoverMode = () => wide.matches && canHover.matches;
 
   const IMG = { home: { left: 4.7 }, projects: { left: 16.5 }, about: { left: 25.8 } }; // vw, left edge of each image
-  const IMG_W = 20, IMG_H = 23.5, IMG_BOTTOM = 9.4; // vw
+  const IMG_W = 20, IMG_H = 23.5, IMG_BOTTOM = 11; // vw
   const WORDS = { home: "Home", projects: "Projects", about: "About", contact: "Contact" };
 
   let nav, panel, cta, ctaLabel, word, list, links, socials, media;
@@ -52,14 +52,18 @@
   function renderWipe() { panel.style.clipPath = clipFor(wipe.p); }
 
   /* ---------- small layouts: the word fills the width of the grid ---------- */
-  function fitWord() {
+  let wordRatio = 0; // width of "Menu" at a 100px font, measured once the font is there
+  function fitWord(remeasure) {
     if (!word) return;
-    if (wide.matches) { word.style.fontSize = ""; return; }
     const el = q("*", word) || word;
-    word.style.fontSize = "100px";
-    const w = el.getBoundingClientRect().width || 1;
-    let fs = (100 * (window.innerWidth - 24)) / w;
-    fs = Math.min(fs, (window.innerHeight * 0.34) / 0.74); // never taller than a third of the screen
+    if ((remeasure || !wordRatio) && wordText === "Menu") {
+      word.style.fontSize = "100px";
+      wordRatio = (el.getBoundingClientRect().width || 100) / 100;
+    }
+    if (!wordRatio) return;
+    // large: "Menu" is 43.3vw wide like in the design; small and medium: it fills the grid
+    let fs = (wide.matches ? window.innerWidth * 0.433 : window.innerWidth - 24) / wordRatio;
+    if (!wide.matches) fs = Math.min(fs, (window.innerHeight * 0.34) / 0.74); // never taller than a third of the screen
     word.style.fontSize = fs.toFixed(1) + "px";
   }
 
@@ -100,20 +104,26 @@
   const VERT = `
     uniform vec2 uBend; uniform vec2 uSize;
     varying vec2 vUv; varying vec3 vN;
-    void main(){
-      vUv = uv; vec3 p = position;
-      vec2 a = p.xy / uSize * 2.0;                           // -1 .. 1 across the card
-      float tx = a.x * sign(uBend.x), ty = a.y * sign(uBend.y);
-      float kx = smoothstep(-1.0, 1.0, tx), ky = smoothstep(-1.0, 1.0, ty);
-      float sx = (tx + 1.0) * 0.5, sy = (ty + 1.0) * 0.5;
-      float ax = abs(uBend.x) * uSize.x * 0.7, ay = abs(uBend.y) * uSize.y * 0.7;
-      // pure fold: the edge on the side of the bend comes toward the viewer, nothing slides
-      p.z += ax * kx * kx + ay * ky * ky;
-      // slope of that fold, for a little shading
-      float dzdx = ax * 2.0 * kx * 3.0 * sx * (1.0 - sx) * sign(uBend.x) * (2.0 / uSize.x) * 0.5;
-      float dzdy = ay * 2.0 * ky * 3.0 * sy * (1.0 - sy) * sign(uBend.y) * (2.0 / uSize.y) * 0.5;
-      vN = normalize(vec3(-dzdx, -dzdy, 1.0));
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+    // the edge on the side of the bend folds toward the viewer and fans out, the far edge stays put
+    vec3 deform(vec3 p) {
+      vec2 a = p.xy / uSize * 2.0;
+      float wx = pow(smoothstep(-1.0, 1.0, a.x * sign(uBend.x)), 2.0);
+      float wy = pow(smoothstep(-1.0, 1.0, a.y * sign(uBend.y)), 2.0);
+      float bx = abs(uBend.x), by = abs(uBend.y);
+      p.z += (bx * wx * uSize.x + by * wy * uSize.y) * 0.95;
+      p.y *= 1.0 + wx * bx * 0.35;
+      p.x *= 1.0 + wy * by * 0.35;
+      p.x -= sign(uBend.x) * wx * bx * uSize.x * 0.1;
+      p.y -= sign(uBend.y) * wy * by * uSize.y * 0.1;
+      return p;
+    }
+    void main() {
+      vUv = uv;
+      vec3 p0 = deform(position);
+      vec3 px = deform(position + vec3(uSize.x * 0.01, 0.0, 0.0));
+      vec3 py = deform(position + vec3(0.0, uSize.y * 0.01, 0.0));
+      vN = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
     }`;
   const FRAG = `
     uniform sampler2D uTex; uniform vec2 uCover; uniform vec2 uSize; uniform float uA; uniform float uB; uniform float uR;
@@ -127,7 +137,8 @@
       vec2 uv = (vUv - 0.5) * uCover + 0.5;
       vec3 c = texture2D(uTex, uv).rgb;
       vec3 L = normalize(vec3(-0.35, 0.55, 0.8));
-      float lit = clamp((dot(normalize(vN), L) - L.z) * 2.2, -1.0, 1.0);
+      vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+      float lit = clamp((dot(n, L) - L.z) * 2.2, -1.0, 1.0);
       c *= 1.0 + 0.1 * lit;                                  // about 10% light and shade on the fold, flat card untouched
       gl_FragColor = vec4(c, a);
     }`;
@@ -205,10 +216,10 @@
     pvx += (rawvx - pvx) * Math.min(1, 0.3 * f); pvy += (rawvy - pvy) * Math.min(1, 0.3 * f);
     // the card only bends, it never moves. Vertical is the stronger axis, horizontal stays subtle.
     // lean: where the cursor sits along the row (x) and the screen (y); velocity adds a little on top (scene y points up)
-    const tx = Math.max(-0.32, Math.min(0.32, (rowActive ? nx * 0.22 : 0) + pvx / 4200));
-    const ty = Math.max(-0.6, Math.min(0.6, (rowActive ? -ny * 0.42 : 0) - pvy / 2200 + gl.kick));
-    gl.bx += (tx - gl.bx) * Math.min(1, 0.14 * f);
-    gl.by += (ty - gl.by) * Math.min(1, 0.14 * f);
+    const tx = Math.max(-0.5, Math.min(0.5, (rowActive ? nx * 0.4 : 0)));
+    const ty = Math.max(-0.9, Math.min(0.9, (rowActive ? -ny * 0.75 : 0) - pvy / 3500 + gl.kick));
+    gl.bx += (tx - gl.bx) * Math.min(1, 0.09 * f);
+    gl.by += (ty - gl.by) * Math.min(1, 0.09 * f);
     let live = false;
     Object.values(gl.items).forEach((it) => {
       it.u.uBend.value.set(gl.bx, gl.by);
@@ -224,7 +235,7 @@
     if (it.tw) it.tw.kill();
     it.shown = true;
     it.u.uA.value = -0.2; it.u.uB.value = -0.2;
-    gl.kick = 0.22; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
+    gl.kick = 0.4; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
     it.tw = gsap.to(it.u.uB, { value: 1.2, duration: reduced ? 0 : 0.75, ease: "power3.out" });
     startLoop();
   }
@@ -242,7 +253,7 @@
     if (!hoverMode() || !c) { socials.style.left = socials.style.top = socials.style.bottom = socials.style.width = ""; return; }
     const r = c.getBoundingClientRect(), pr = panel.getBoundingClientRect();
     socials.style.left = (r.left - pr.left) + "px";
-    socials.style.top = (r.bottom - pr.top + 18) + "px";
+    socials.style.top = (r.bottom - pr.top + 10) + "px";
     socials.style.width = Math.max(200, pr.right - r.left - 24) + "px";
     socials.style.bottom = "auto";
   }
@@ -384,7 +395,7 @@
     cta.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); cta.click(); } });
     bindHover();
     window.addEventListener("resize", () => { fitWord(); if (gl) resizeGL(); measureCta(); if (open && wipe.p < 1) renderWipe(); });
-    fitWord(); measureCta(); document.fonts && document.fonts.ready.then(() => { fitWord(); measureCta(); });
+    fitWord(); measureCta(); document.fonts && document.fonts.ready.then(() => { fitWord(true); measureCta(); });
     sync();
     return true;
   }
