@@ -222,7 +222,7 @@
       qa("[data-menu-img]", media).forEach((img) => {
         const key = img.getAttribute("data-menu-img");
         const u = { uTex: { value: null }, uCover: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(100, 100) }, uA: { value: -0.2 }, uB: { value: -0.2 }, uR: { value: 5 }, uBend: { value: new THREE.Vector2(0, 0) } };
-        const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, transparent: true, depthTest: true, depthWrite: true });
+        const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, transparent: true, depthTest: true, depthWrite: true, side: THREE.DoubleSide });
         const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 64, 80), mat);
         mesh.visible = false; scene.add(mesh);
         items[key] = { key, mesh, u, loaded: false, shown: false, tw: null };
