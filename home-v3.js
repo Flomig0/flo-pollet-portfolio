@@ -79,10 +79,10 @@
       ".v2-mark__sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
       ".v2-mark__l,.v2-mark__r{display:flex;align-items:flex-start;will-change:transform}" +
       ".v2-mark__r{margin-right:var(--v2-ink-r, 0em);text-transform:none}" +
-      ".v2-mark__m{display:block;overflow:hidden;padding:.14em .04em 0;margin:-.14em -.04em 0}" + // the mask every letter rises out of
-      ".v2-mark__i{display:block;will-change:transform}" +
-      ".v2-mark__o,.v2-mark__c{display:flex;overflow:hidden;padding:.14em 0 0;margin-top:-.14em}" +
-      ".v2-mark__c{width:0;font-size:var(--v2-c-size);margin-left:var(--v2-c-gap);transform:translateY(var(--v2-c-y))}" +
+      ".v2-mark__o{display:flex;transform-origin:50% 55%}" +
+      ".v2-mark__c{display:flex;width:0;font-size:var(--v2-c-size);margin-left:var(--v2-c-gap);transform:translateY(var(--v2-c-y));transform-origin:30% 50%;white-space:nowrap}" +
+      ".v2-mark__ch{display:block;overflow:hidden;padding:.14em .02em 0;margin:-.14em -.02em 0}" +
+      ".v2-mark__ch>span{display:block;will-change:transform}" +
       // the paragraph and the mark share one set of side margins
       "[data-v2-intro]{max-width:var(--v2-intro-w);font-size:var(--v2-intro-fs);line-height:.96;letter-spacing:-.025em;font-weight:700;text-align:left}" +
       "[data-v2-intro] .v2-line-mask{overflow:hidden}" +
@@ -100,7 +100,7 @@
     let rt;
     window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(setFinal, 150); });
 
-    // ---- build the layers from the H1 text ("FLO ’27") ----
+    // ---- build the layers from the H1 text ("FLO ’27"): every letter sits in its own mask ----
     const raw = (title.textContent || "FLO ’27").replace(/\s+/g, " ").trim();
     const words = raw.split(" ");
     const leftWord = words[0] || "FLO";
@@ -117,20 +117,25 @@
       return el;
     };
     const sr = mk("v2-mark__sr", raw, title);
-    sr.setAttribute("aria-hidden", "false");
     const L = mk("v2-mark__l", null, title);
     const R = mk("v2-mark__r", null, title);
     L.setAttribute("aria-hidden", "true");
     R.setAttribute("aria-hidden", "true");
-    const stemM = mk("v2-mark__m", null, L);
-    const stemI = mk("v2-mark__i", stem, stemM);
+    const letters = [];
+    const addLetters = (txt, parent) => {
+      for (const ch of txt) {
+        const m = mk("v2-mark__ch", null, parent);
+        letters.push(mk("", ch, m));
+      }
+    };
+    addLetters(stem, L);
     const oWrap = mk("v2-mark__o", null, L);
-    const oI = mk("v2-mark__i", lastCh, oWrap);
+    const oM = mk("v2-mark__ch", null, oWrap);
+    const oI = mk("", lastCh, oM);
     const cWrap = mk("v2-mark__c", null, L);
-    const cI = mk("v2-mark__i", "©", cWrap);
-    const rM = mk("v2-mark__m", null, R);
-    const rI = mk("v2-mark__i", rightWord, rM);
-    const rises = [stemI, oI, rI];
+    const cI = mk("", "©", cWrap);
+    addLetters(rightWord, R);
+    const rises = letters.concat([oI]);
 
     // ---- optical alignment: the ink of the F sits as far from the left edge as the ink of the 7 from the right edge ----
     const alignInk = () => {
@@ -148,12 +153,31 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(alignInk);
     alignInk();
 
+    // sep 0 = both layers together in the middle of the screen, sep 1 = pushed out to the edges.
+    // Called on every frame of the tweens: the O turning into the © changes the width, so the pair re-centres itself.
+    const pose = { sep: 1 };
+    const layout = () => {
+      const vw = document.documentElement.clientWidth;
+      const lx = gsap.getProperty(L, "x");
+      const rx = gsap.getProperty(R, "x");
+      const lr = L.getBoundingClientRect();
+      const rr = R.getBoundingClientRect();
+      const left0 = lr.left - lx;
+      const right0 = rr.right - rx;
+      const gap = parseFloat(getComputedStyle(title).fontSize) * 0.12;
+      const total = lr.width + gap + rr.width;
+      const xcL = (vw - total) / 2 - left0;
+      const xcR = (vw + total) / 2 - right0;
+      gsap.set(L, { x: xcL * (1 - pose.sep) });
+      gsap.set(R, { x: xcR * (1 - pose.sep) });
+    };
+
     const finalState = () => { // the end pose, used for reduced motion and as the safety net
+      pose.sep = 1;
       gsap.set(rises, { yPercent: 0 });
       gsap.set([L, R], { x: 0 });
-      gsap.set(oWrap, { width: 0 });
-      gsap.set(cWrap, { width: "auto" });
-      gsap.set(cI, { yPercent: 0 });
+      gsap.set(oWrap, { width: 0, autoAlpha: 0 });
+      gsap.set(cWrap, { width: "auto", autoAlpha: 1 });
       if (intro) { intro.style.visibility = "visible"; }
       title.style.visibility = "visible";
     };
@@ -199,21 +223,12 @@
     };
     setTimeout(unlock, 15000); // never leave the page locked
 
-    // start pose: both layers together in the middle of the screen, hidden below their masks
+    // start pose: the letters sit hidden under their masks, both layers together in the middle of the screen
     gsap.set(rises, { yPercent: 115 });
-    gsap.set(cI, { yPercent: 115 });
+    gsap.set(cWrap, { autoAlpha: 0, scale: 0.3 });
     if (intro) intro.style.visibility = "visible"; // its lines are masked by the split below
-    const startPose = () => {
-      gsap.set([L, R], { x: 0 });
-      const lr = L.getBoundingClientRect();
-      const rr = R.getBoundingClientRect();
-      const gap = parseFloat(getComputedStyle(title).fontSize) * 0.12;
-      const total = lr.width + gap + rr.width;
-      const startL = (window.innerWidth - total) / 2;
-      gsap.set(L, { x: startL - lr.left });
-      gsap.set(R, { x: startL + lr.width + gap - rr.left });
-    };
-    startPose();
+    pose.sep = 0;
+    layout();
     title.style.visibility = "visible";
 
     let lineSplit = null;
@@ -227,18 +242,18 @@
       if (done[b]) return;
       done[b] = 1;
       if (b === 1) {
-        // both layers rise out of their masks, still together
-        gsap.to(rises, { yPercent: 0, duration: 0.9, ease: "power4.out", stagger: 0.06, delay: 0.1 });
+        // the carousel cards appear small; the letters rise out of their masks, one after the other
+        gsap.to(rises, { yPercent: 0, duration: 0.8, ease: "power4.out", stagger: 0.045, delay: 0.1 });
       } else if (b === 2) {
-        // push apart to the edges, then the paragraph lines come up
-        gsap.to([L, R], { x: 0, duration: 1.3, ease: "power4.out" });
-        if (lineSplit) gsap.to(lineSplit.lines, { yPercent: 0, duration: 0.8, ease: "power3.out", stagger: 0.08, delay: 0.75, onComplete: () => lineSplit.revert() });
-        // a couple of seconds later the O blips into a superscript ©
-        const tl = gsap.timeline({ delay: 2.1 });
-        tl.to(oI, { yPercent: 115, duration: 0.45, ease: "power3.out" }, 0)
-          .to(oWrap, { width: 0, duration: 0.55, ease: "power3.out" }, 0.05)
-          .to(cWrap, { width: "auto", duration: 0.55, ease: "power3.out" }, 0.05)
-          .to(cI, { yPercent: 0, duration: 0.55, ease: "power3.out" }, 0.2);
+        // the O shrinks away while the © grows in: both fast, one quick fade each
+        gsap.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.3, ease: "power3.out" });
+        gsap.to(oWrap, { width: 0, duration: 0.4, ease: "power3.out", onUpdate: layout });
+        gsap.to(cWrap, { width: "auto", duration: 0.4, ease: "power3.out", onUpdate: layout });
+        gsap.to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.35, ease: "power3.out", delay: 0.06 });
+      } else if (b === 3) {
+        // the layers push out to the edges while the carousel grows, then the paragraph lines come up
+        gsap.to(pose, { sep: 1, duration: 1.3, ease: "power4.out", onUpdate: layout });
+        if (lineSplit) gsap.to(lineSplit.lines, { yPercent: 0, duration: 0.8, ease: "power3.out", stagger: 0.08, delay: 0.55, onComplete: () => lineSplit.revert() });
       } else if (b === 4) {
         unlock(); // the landing animation is done
       }
