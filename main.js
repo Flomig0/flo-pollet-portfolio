@@ -1129,9 +1129,24 @@ async function initLiquidGlassCarousel() {
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
 
     // each item is either a video (Webflow background video or a <video>) or an image
+    // Webflow background videos carry the URL of their poster frame; it is the picture shown until the film itself can play
+    const posterOf = (item, video) => {
+      const el = item.querySelector("[data-poster-url]");
+      let u = el && el.getAttribute("data-poster-url");
+      if (!u && video) {
+        u = video.getAttribute("poster");
+        if (!u) {
+          const m = /url\(["']?([^"')]+)/.exec(video.style.backgroundImage || getComputedStyle(video).backgroundImage || "");
+          u = m && m[1];
+        }
+      }
+      return u || "";
+    };
     const sources = items.map((item) => {
       const video = item.querySelector("video");
       return {
+        posterUrl: video ? posterOf(item, video) : "",
+        isPoster: false,
         tex: null,
         aspect: 1,
         video: video || null,
@@ -1233,6 +1248,43 @@ async function initLiquidGlassCarousel() {
       return playable ? playable.src : (list[0] && list[0].src) || "";
     }
 
+    // The poster frame goes in first as a plain picture, so every card has something to show; the film replaces it once it can play.
+    function adoptPoster(source, tryNo = 0) {
+      if (source.tex || !source.posterUrl) return;
+      const base = source.posterUrl.replace(/([?&])cors=\d+/, "");
+      const url = withTry(base, tryNo % 5);
+      loader.load(url, (tex) => {
+        if (source.tex) { tex.dispose(); if (source.done) source.done(); return; }
+        try {
+          source.aspect = tex.image.width / tex.image.height;
+          measurePanel();
+          tex.image = fitToPanel(tex.image);
+          tex.minFilter = THREE.LinearMipmapLinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = true;
+          tex.anisotropy = maxAnisotropy;
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
+          source.tex = tex;
+          source.isPoster = true;
+          measurePanel();
+          recomputeTotal();
+          if (!userInteracted) {
+            scroll = centerForIndex(0);
+            target = scroll;
+          }
+        } catch (err) {
+          console.warn("Glass Carousel: poster setup failed", err);
+          source.tex = null;
+        }
+        if (source.done) source.done();
+      }, undefined, () => {
+        console.warn("Glass Carousel: poster failed to load", url);
+        if (tryNo < 8) setTimeout(() => adoptPoster(source, tryNo + 1), 500 * Math.min(4, tryNo + 1));
+        else if (source.done) source.done();
+      });
+    }
+
     function adoptVideo(source) {
       const url = pickVideoUrl(source.video);
       if (!url) {
@@ -1257,7 +1309,8 @@ async function initLiquidGlassCarousel() {
       try { source.video.pause(); } catch {}
 
       v.addEventListener("loadeddata", () => {
-        if (!v.videoWidth || source.tex) return;
+        if (source.vdone) source.vdone();
+        if (!v.videoWidth || (source.tex && !source.isPoster)) return;
         source.aspect = v.videoWidth / v.videoHeight;
         measurePanel();
         const tex = new THREE.VideoTexture(v);
@@ -1265,7 +1318,15 @@ async function initLiquidGlassCarousel() {
         tex.magFilter = THREE.LinearFilter;
         tex.generateMipmaps = false;
         tex.colorSpace = THREE.SRGBColorSpace;
+        const poster = source.isPoster ? source.tex : null;
         source.tex = tex;
+        if (poster) {
+          // the film takes the card over from its poster frame
+          source.isPoster = false;
+          const si = sources.indexOf(source);
+          pool.forEach((p) => { if (p.srcIndex === si) p.bound = false; });
+          poster.dispose();
+        }
         recomputeTotal();
         if (!userInteracted) {
           scroll = centerForIndex(0);
@@ -1273,9 +1334,10 @@ async function initLiquidGlassCarousel() {
         }
       }, { once: true });
 
-      v.addEventListener("error", () =>
-        console.warn("Glass Carousel: video failed", url, v.error && v.error.code, v.error && v.error.message)
-      );
+      v.addEventListener("error", () => {
+        if (source.vdone) source.vdone();
+        console.warn("Glass Carousel: video failed", url, v.error && v.error.code, v.error && v.error.message);
+      });
       v.load();
     }
 
@@ -1286,27 +1348,50 @@ async function initLiquidGlassCarousel() {
       const order = sources.map((_, i) => i).sort((a, b) => dist(a) - dist(b) || a - b);
       let next = 0;
       let inflight = 0;
+      // phase 2: the films, two at a time and only once every picture and poster is in, so they never starve the landing
+      const films = [];
+      let vInflight = 0;
+      const vPump = () => {
+        while (vInflight < 2 && films.length) {
+          const source = films.shift();
+          vInflight++;
+          let fin = false;
+          const rel = () => {
+            if (fin) return;
+            fin = true;
+            vInflight--;
+            vPump();
+          };
+          source.vdone = rel;
+          setTimeout(rel, 10000);
+          adoptVideo(source);
+        }
+      };
       const pump = () => {
         while (inflight < 3 && next < order.length) {
           const source = sources[order[next++]];
-          if (source.video) {
-            adoptVideo(source);
+          const isVideo = !!source.video;
+          if (isVideo && !source.posterUrl) {
+            films.push(source); // no poster frame to show first: the film is all there is
             continue;
           }
-          if (!source.image) continue;
-          source.image.loading = "eager";
+          if (!isVideo && !source.image) continue;
+          if (!isVideo) source.image.loading = "eager";
           inflight++;
           let fin = false;
           const release = () => {
             if (fin) return;
             fin = true;
             inflight--;
+            if (isVideo) films.push(source);
             pump();
           };
           source.done = release;
           setTimeout(release, 6000); // a request that stalls never holds its place in the queue
-          adoptTexture(source);
+          if (isVideo) adoptPoster(source);
+          else adoptTexture(source);
         }
+        if (next >= order.length && inflight === 0) vPump();
       };
       pump();
     }
@@ -2111,6 +2196,7 @@ async function initLiquidGlassCarousel() {
       if (document.hidden) return;
       sources.forEach((src) => {
         if (src.image && !src.tex) adoptTexture(src, (src.tryNo || 0) + 1);
+        else if (src.video && src.posterUrl && !src.tex) adoptPoster(src, 1);
       });
     });
     bindTextures();
