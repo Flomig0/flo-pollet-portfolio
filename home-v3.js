@@ -72,7 +72,7 @@
       ".v2-hero section.home-header,.v2-hero [data-v2-title]{transition:none !important}" +
       ".v2-hero section.home-header{min-height:calc(100svh - var(--v2-car-h, var(--v2-car-final, 492px)) - 8px);align-items:stretch !important}" +
       ".v2-hero .glass-carousel.projects-carousel{margin-bottom:8px}" +
-      ".v2-hero .v2-header-container{margin-top:0 !important;width:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;padding:var(--v2-pad-top) var(--v2-pad) var(--v2-pad-bottom)}" +
+      ".v2-hero .v2-header-container{margin-top:0 !important;flex:1 1 auto;width:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;align-items:stretch;text-align:left;padding:var(--v2-pad-top) var(--v2-pad) var(--v2-pad-bottom)}" +
       ".v2-hero .v2-header-container .home-header{width:100%;flex:0 0 auto}" +
       // the wordmark: two layers pinned to the edges, size follows the width of the screen so both always look equally big
       ".v2-hero [data-v2-title]{display:flex;justify-content:space-between;align-items:flex-end;width:100%;margin:0;font-size:var(--v2-mark-fs);line-height:.78;letter-spacing:-.035em;font-variation-settings:'wght' var(--v2-mark-w);font-weight:var(--v2-mark-w);text-align:left;text-transform:uppercase;white-space:nowrap}" +
