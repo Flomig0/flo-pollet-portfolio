@@ -1171,6 +1171,7 @@
     });
     const STEP = 140; // px the pointer travels between two images
     const MAX_LIVE = 4; // never more than this many pictures on screen: the oldest is cut away as a new one lands
+    const ROT = 7; // degrees the picture leans toward the side the pointer is moving to (sign follows its horizontal direction)
     const RATIOS = [4 / 5, 9 / 10, 1]; // width / height of the pictures, cycled through the pool
     const HOLD = 0.16; // seconds an image stays fully visible
     const SHRINK = 0.06; // each step back along the trail takes this much off the size
@@ -1259,7 +1260,7 @@
         mesh.visible = false;
         mesh.frustumCulled = false;
         layer.scene.add(mesh);
-        const it = { mesh, mat, w, h, layer, on: false, tl: null, dir: { x: 0, y: -1 }, base: { x: 0, y: 0 }, sc: { s: 1 }, order: 0, st: { a: 0, bend: 0, drift: 0 } };
+        const it = { mesh, mat, w, h, layer, on: false, tl: null, dir: { x: 0, y: -1 }, base: { x: 0, y: 0 }, sc: { s: 1 }, order: 0, st: { a: 0, bend: 0, drift: 0, rot: 0 } };
         const src = pick(el, w * 2 * dpr);
         if (src) {
           loadTexRetry(loader, src, (tex) => {
@@ -1285,6 +1286,7 @@
             u.uBend.value = it.st.bend;
             u.uDisp.value = 0;
             // the picture keeps a little of the pointer's momentum and slides on in the same direction while it settles
+            it.mesh.rotation.z = (-it.dir.x * ROT * Math.PI / 180) * it.st.rot;
             it.mesh.scale.setScalar(it.sc.s);
             it.mesh.position.set(it.base.x + it.dir.x * DRIFT * it.st.drift, it.base.y + it.dir.y * DRIFT * it.st.drift, 0);
           });
@@ -1343,6 +1345,7 @@
         it.st.a = 0;
         it.st.bend = amp;
         it.st.drift = 0;
+        it.st.rot = 1;
         it.tl = gsap
           .timeline({
             onComplete: () => {
@@ -1354,6 +1357,7 @@
           .to(it.st, { a: 1, duration: 0.05, ease: "none" }, 0)
           .to(it.st, { bend: 0, duration: 1.1, ease: "expo.out" }, 0)
           .to(it.st, { drift: 1, duration: 1.1, ease: "expo.out" }, 0)
+          .to(it.st, { rot: 0.4, duration: 0.9, ease: "power3.out" }, 0)
           .to(it.st, { a: 0, duration: FADE, ease: "power1.in" }, HOLD);
       };
     } catch (e) {
