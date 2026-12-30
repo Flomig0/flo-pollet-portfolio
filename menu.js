@@ -130,24 +130,25 @@
     uniform vec2 uBend; uniform vec2 uSize;
     varying vec2 vUv; varying vec3 vN;
     // the edge on the side of the bend folds toward the viewer and fans out, the far edge stays put
-    vec3 deform(vec3 p) {
-      vec2 a = p.xy / uSize * 2.0;
+    // q is the unit plane (-0.5..0.5); the mesh is scaled to the card size afterwards. Returns the unit-plane position and the fold height in px.
+    vec3 deform(vec3 q) {
+      vec2 a = q.xy * 2.0;
       float wx = pow(smoothstep(-1.0, 1.0, a.x * sign(uBend.x)), 2.0);
       float wy = pow(smoothstep(-1.0, 1.0, a.y * sign(uBend.y)), 2.0);
       float z = (abs(uBend.x) * wx * uSize.x + abs(uBend.y) * wy * uSize.y) * 0.9;
       // perspective around the card's own centre: the lifted edge grows, the card as a whole stays exactly where it is
-      float s = 1.0 / (1.0 - z / (max(uSize.x, uSize.y) * 3.2));
-      p.xy *= s;
-      p.z = z;
-      return p;
+      float s = 1.0 / (1.0 - z / (max(uSize.x, uSize.y) * 4.0));
+      return vec3(q.xy * s, z);
     }
+    vec3 px(vec3 d) { return vec3(d.xy * uSize, d.z); }
     void main() {
       vUv = uv;
-      vec3 p0 = deform(position);
-      vec3 px = deform(position + vec3(uSize.x * 0.01, 0.0, 0.0));
-      vec3 py = deform(position + vec3(0.0, uSize.y * 0.01, 0.0));
-      vN = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+      vec3 d0 = deform(position);
+      vec3 p0 = px(d0);
+      vec3 pX = px(deform(position + vec3(0.01, 0.0, 0.0)));
+      vec3 pY = px(deform(position + vec3(0.0, 0.01, 0.0)));
+      vN = normalize(cross(pX - p0, pY - p0));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(d0, 1.0);
     }`;
   const FRAG = `
     uniform sampler2D uTex; uniform vec2 uCover; uniform vec2 uSize; uniform float uA; uniform float uB; uniform float uR;
