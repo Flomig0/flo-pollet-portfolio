@@ -374,7 +374,7 @@
       a.addEventListener("focus", enter); a.addEventListener("blur", leave);
       a.addEventListener("mousemove", (e) => {
         const r = a.getBoundingClientRect();
-        nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / Math.max(1, window.innerWidth - r.left)) * 2 - 1));
+        nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / Math.max(1, window.innerWidth - 30 - r.left)) * 2 - 1));
         ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / Math.max(1, r.height)) * 2 - 1)); rowActive = true;
       });
       a.addEventListener("mouseleave", () => { rowActive = false; });
@@ -439,14 +439,38 @@
     setCtaLabel("Menu");
     if (wipeTween) wipeTween.kill();
     if (wipe.p >= 1) { wipe.p = 1; renderWipe(); }
-    wipeTween = gsap.to(wipe, { p: 0, duration: reduced ? 0 : 0.7, ease: "power3.in", onUpdate: renderWipe, onComplete: () => {
-      nav.removeAttribute("data-menu-busy");
-      active = null; setWord("Menu", true); links.forEach((l) => l.classList.remove("is-dim"));
-      Object.values((gl && gl.items) || {}).forEach((it) => { if (it.tw) it.tw.kill(); it.u.uA.value = -0.2; it.u.uB.value = -0.2; it.shown = false; });
-      if (socials) { socials.classList.remove("is-on"); gsap.set(qa(".menu_social", socials), { clearProps: "all" }); }
-      panel.style.clipPath = "";
-    } });
+    wipeTween = gsap.to(wipe, { p: 0, duration: reduced ? 0 : 0.7, ease: "power3.in", onUpdate: renderWipe, onComplete: resetClosed });
   }
+
+  function resetClosed() {
+    nav.removeAttribute("data-menu-busy");
+    active = null; setWord("Menu", true); links.forEach((l) => l.classList.remove("is-dim"));
+    Object.values((gl && gl.items) || {}).forEach((it) => { if (it.tw) it.tw.kill(); it.u.uA.value = -0.2; it.u.uB.value = -0.2; it.shown = false; });
+    if (socials) { socials.classList.remove("is-on"); gsap.set(qa(".menu_social", socials), { clearProps: "all" }); }
+    panel.style.clipPath = "";
+    wipe.p = 0;
+    if (shades) shades.forEach((d) => { d.style.display = "none"; });
+  }
+
+  // Leaving with a page change: the open menu stays as the cover while the page swaps, then its panel exits upward like the page transition
+  // panel does (main.js), uncovering the new page. Resolves when it is gone.
+  window.__menuExit = (dur) => new Promise((resolve) => {
+    if (!open || !panel || !window.__wave) { resolve(); return; }
+    open = false; clearTimeout(leaveTimer); clearTimeout(beatTimer);
+    if (wipeTween) wipeTween.kill(); if (introTl) introTl.kill();
+    nav.setAttribute("data-menu-busy", "");
+    setCtaLabel("Menu");
+    nav.setAttribute("data-navigation-status", "not-active");
+    if (window.__lenis && !window.__introLock) window.__lenis.start();
+    renderShade(0.5); // makes sure the light layers exist
+    const o = { r: 0 };
+    panel.style.clipPath = window.__wave.reveal(0);
+    gsap.to(o, {
+      r: 1, duration: reduced ? 0 : dur, ease: "power3.in",
+      onUpdate: () => { panel.style.clipPath = window.__wave.reveal(o.r); window.__wave.paintShades(shades, "reveal", o.r); },
+      onComplete: () => { resetClosed(); resolve(); }
+    });
+  });
 
   function sync() {
     const isOpen = nav.getAttribute("data-navigation-status") === "active";

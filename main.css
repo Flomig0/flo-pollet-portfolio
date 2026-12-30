@@ -643,3 +643,8 @@ html:has([data-v2-title]) nav.navigation .menu_cta { visibility: hidden; animati
 
 /* light catching the front of the panel while it wipes: stacked translucent bands, brightest at the leading edge (menu.js clips them) */
 nav.navigation .menu_shade { position: absolute; inset: 0; background: #fff; opacity: 0.01; pointer-events: none; display: none; z-index: 0; }
+
+/* light on the page transition wave (main.js) */
+.wave_shade { position: absolute; inset: 0; background: #fff; opacity: 0.01; pointer-events: none; display: none; }
+/* while the menu is open or leaving with a page change it must stay visible even when the page container around it is hidden */
+nav.navigation[data-navigation-status="active"], nav.navigation[data-menu-busy] { visibility: visible; }

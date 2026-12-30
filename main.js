@@ -106,6 +106,59 @@ const wipe = {
 // The menu's close animation is 0.7s, so 0.75 starts the wipe right after it finishes.
 const navCloseWait = 0.2;
 let pendingNavDelay = 0;
+let fromMenu = false; // the page change was started from an open menu: the menu panel is the cover, no second wipe
+
+// The wave used by the menu panel, mirrored so it travels upward: a wide front, tilted so the right side leads, bulging in the middle,
+// with light on the surface while it moves (translucent bands that fade as it finishes flat). menu.js uses it for its exit as well.
+const waveFX = (() => {
+  const T = 0.2, N = 24, NB = 24;
+  const dims = () => ({ W: window.innerWidth, H: window.innerHeight });
+  function line(r, dy) {
+    const { W, H } = dims(), A = Math.min(W, H) * 0.22;
+    const y0 = -W * T - A + r * (H + W * T + 2 * A + 4);
+    const b = A * Math.sin(Math.PI * Math.min(1, Math.max(0, r)));
+    const pts = [];
+    for (let i = 0; i <= N; i++) {
+      const x = W + 10 - (i * (W + 20)) / N, u = Math.min(1, Math.max(0, x / W));
+      pts.push([x, H - (y0 + x * T + b * (1 - (2 * u - 1) * (2 * u - 1))) + (dy || 0)]);
+    }
+    return pts;
+  }
+  const poly = (pts) => "polygon(" + pts.map((a) => a[0].toFixed(1) + "px " + a[1].toFixed(1) + "px").join(",") + ")";
+  // cover: the panel is the area below the front, which travels up. reveal: the panel is the area above the front, which travels up and uncovers the page.
+  const cover = (r) => { const { H, W } = dims(); return poly(line(r).concat([[-10, H + 6000], [W + 10, H + 6000]])); };
+  const reveal = (r) => { const { W } = dims(); return poly([[-10, -6000], [W + 10, -6000]].concat(line(r))); };
+  function makeShades(panel, tone) {
+    const out = [];
+    for (let k = 0; k < NB; k++) {
+      const d = document.createElement("div");
+      d.className = "wave_shade"; d.setAttribute("aria-hidden", "true");
+      if (tone) d.style.background = tone;
+      panel.insertBefore(d, panel.firstChild); out.push(d);
+    }
+    return out;
+  }
+  function paintShades(divs, mode, r) {
+    const { H } = dims();
+    const on = r > 0.002 && r < 0.998;
+    const k0 = Math.min(1, r * 5) * Math.pow(1 - r, 0.8) * 1.45;
+    const front = line(r);
+    divs.forEach((d, k) => {
+      d.style.display = on ? "block" : "none";
+      if (!on) return;
+      const dist = H * 1.25 * Math.pow((k + 1) / divs.length, 1.5) + 4;
+      d.style.opacity = (0.0072 * k0).toFixed(4);
+      d.style.clipPath = poly(front.concat(line(r, mode === "cover" ? dist : -dist).reverse()));
+    });
+  }
+  return { cover, reveal, makeShades, paintShades };
+})();
+window.__wave = waveFX;
+let pageShades = null;
+const pageTone = (panel) => {
+  const m = (getComputedStyle(panel).backgroundColor || "").match(/\d+/g) || [16, 17, 18];
+  return (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) > 140 ? "#000" : "#fff";
+};
 
 function runPageOnceAnimation(next) {
   const tl = gsap.timeline();
@@ -130,18 +183,27 @@ function runPageLeaveAnimation(current, next) {
     return tl.set(current, { autoAlpha: 0 });
   }
 
-  tl.set(transitionPanel, { autoAlpha: 1 }, 0);
+  // from the open menu: the menu panel already covers the screen, so the old page just goes
+  if (fromMenu) {
+    // (the new page is left as it is: the menu, which sits inside it, must not be hidden with it)
+    tl.to({}, { duration: 0.15 }, 0);
+    return tl;
+  }
+
+  if (!pageShades) pageShades = waveFX.makeShades(transitionPanel, pageTone(transitionPanel));
+  gsap.set(transitionPanel, { yPercent: -100, autoAlpha: 1 }); // the panel fills the screen; the clip decides how much of it shows
+  transitionPanel.style.clipPath = waveFX.cover(0);
   tl.set(next, { autoAlpha: 0 }, 0);
 
-  tl.fromTo(transitionPanel,
-    { yPercent: 0 },
-    { yPercent: -100, duration: wipe.cover },
-    navDelay
-  );
+  const r = { v: 0 };
+  tl.to(r, {
+    v: 1, duration: wipe.cover, ease: "power2.out",
+    onUpdate: () => { transitionPanel.style.clipPath = waveFX.cover(r.v); waveFX.paintShades(pageShades, "cover", r.v); }
+  }, navDelay);
 
   tl.fromTo(current,
     { y: "0vh" },
-    { y: "-15vh", duration: wipe.cover },
+    { y: "-15vh", duration: wipe.cover, ease: "power2.out" },
     navDelay
   );
 
@@ -157,26 +219,36 @@ function runPageEnterAnimation(next) {
     tl.set(next, { autoAlpha: 1 });
     tl.add("pageReady");
     tl.call(resetPage, [next], "pageReady");
+    fromMenu = false;
     return new Promise(resolve => tl.call(resolve, null, "pageReady"));
   }
 
-  // the reveal starts once the menu has closed and the panel has covered the screen
+  // from the open menu: after a beat, the menu panel leaves the way the page transition panel does, uncovering the new page
+  if (fromMenu && window.__menuExit) {
+    return new Promise(resolve => {
+      gsap.delayedCall(0.15, () => {
+        gsap.set(next, { autoAlpha: 1 });
+        window.scrollTo(0, 0); if (lenis) lenis.scrollTo(0, { immediate: true, force: true });
+        window.__menuExit(wipe.reveal).then(() => { fromMenu = false; resetPage(next); resolve(); });
+      });
+    });
+  }
+  fromMenu = false;
+
+  // the reveal starts once the panel has covered the screen
   tl.add("startEnter", navDelay + wipe.cover + wipe.hold);
 
   tl.set(next, { autoAlpha: 1 }, "startEnter");
 
-  tl.fromTo(transitionPanel,
-    { yPercent: -100 },
-    {
-      yPercent: -200,
-      duration: wipe.reveal,
-      overwrite: "auto",
-      immediateRender: false
-    },
-    "startEnter"
-  );
+  const r = { v: 0 };
+  tl.call(() => { transitionPanel.style.clipPath = waveFX.reveal(0); }, null, "startEnter");
+  tl.to(r, {
+    v: 1, duration: wipe.reveal, ease: "power3.in", // reluctant to go, then speeds up, like the menu closing
+    onUpdate: () => { transitionPanel.style.clipPath = waveFX.reveal(r.v); if (pageShades) waveFX.paintShades(pageShades, "reveal", r.v); }
+  }, "startEnter");
 
-  tl.set(transitionPanel, { autoAlpha: 0 }, ">");
+  tl.set(transitionPanel, { autoAlpha: 0, yPercent: 0, clearProps: "clipPath" }, ">");
+  tl.call(() => { if (pageShades) pageShades.forEach((d) => { d.style.display = "none"; }); }, null, ">");
 
   tl.from(next, { y: "15vh", duration: wipe.reveal }, "startEnter");
 
@@ -214,10 +286,21 @@ barba.hooks.beforeLeave(() => {
   const nav = document.querySelector("[data-navigation-status]");
   const wasOpen = !!nav && nav.getAttribute("data-navigation-status") === "active";
 
-  if (wasOpen) nav.setAttribute("data-navigation-status", "not-active");
+  // an open menu stays as the cover and leaves with the new page (see runPageEnterAnimation); without motion it simply closes
+  fromMenu = wasOpen && !reducedMotion && !!window.__menuExit;
+  if (wasOpen && !fromMenu) nav.setAttribute("data-navigation-status", "not-active");
 
-  // the wipe (leave and enter) waits for the menu to close; no wait if the menu was already closed
-  pendingNavDelay = wasOpen && !reducedMotion ? navCloseWait : 0;
+  pendingNavDelay = 0;
+});
+
+// a menu link to the page you are already on just closes the menu
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("[data-menu-link]");
+  if (!a || !a.pathname) return;
+  if (a.pathname.replace(/\/$/, "") === location.pathname.replace(/\/$/, "")) {
+    const nav = document.querySelector("[data-navigation-status]");
+    if (nav) nav.setAttribute("data-navigation-status", "not-active");
+  }
 });
 
 barba.init({
