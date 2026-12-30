@@ -509,3 +509,120 @@ video[data-media-video] {
 
 /* paper WebGL: the DOM cards only drive layout, the canvas draws the prints */
 [data-v2-pile]:not(.v2-flat) [data-v2-card]{visibility:hidden!important}
+
+/* =====================================================
+   Menu (full-screen panel, CTA with hamburger/close icon)
+   data-navigation-status on nav.navigation drives everything
+   ===================================================== */
+nav.navigation { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+nav.navigation .menu_panel,
+nav.navigation .menu_cta { pointer-events: auto; }
+
+nav.navigation .menu_panel {
+  position: absolute; inset: 0;
+  background: #101112; color: #fdfeff;
+  visibility: hidden;
+  clip-path: polygon(100% 0, 100% 0, 100% 0);
+  overflow: hidden;
+}
+nav.navigation[data-navigation-status="active"] .menu_panel,
+nav.navigation[data-menu-busy] .menu_panel { visibility: visible; }
+
+nav.navigation .menu_inner {
+  position: relative; width: 100%; height: 100%;
+  display: flex; flex-direction: column; justify-content: space-between;
+  padding: 5.25rem 0.75rem 0.75rem; box-sizing: border-box;
+}
+nav.navigation .menu_list { list-style: none; margin: 0; padding: 0; }
+nav.navigation .menu_item { margin: 0; padding: 0; list-style: none; overflow: hidden; margin-bottom: 2.2vw; }
+nav.navigation .menu_link {
+  display: block; color: #fdfeff; text-decoration: none;
+  font-family: Aspektavf, sans-serif; font-weight: 500; font-variation-settings: "wght" 500;
+  font-size: 11.5vw; line-height: 110%; letter-spacing: -0.05rem;
+  transition: opacity 0.45s cubic-bezier(0.25, 1, 0.5, 1);
+}
+nav.navigation .menu_link-text { display: block; color: inherit; font: inherit; letter-spacing: inherit; line-height: inherit; will-change: transform; }
+
+nav.navigation .menu_socials { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem; }
+nav.navigation .menu_social {
+  display: flex; align-items: center; gap: 1rem; color: #fdfeff; text-decoration: none; overflow: hidden;
+  font-family: Aspektavf, sans-serif; font-size: 0.95rem; letter-spacing: -0.01rem;
+}
+nav.navigation .menu_social-icon {
+  width: 2.75rem; height: 2.75rem; border-radius: 0.5rem; flex: none;
+  display: flex; align-items: center; justify-content: center; background: #1a1b1c; color: #fdfeff;
+  transition: background-color 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+}
+nav.navigation .menu_social:hover .menu_social-icon { background: #2a2b2d; }
+nav.navigation .menu_social-icon img { width: 1.25rem; height: 1.25rem; object-fit: contain; display: block; }
+nav.navigation .menu_social-icon svg { width: 1.25rem; height: 1.25rem; }
+nav.navigation .menu_social-label { display: block; color: inherit; font: inherit; }
+
+nav.navigation .menu_word {
+  font-family: Aspektavf, sans-serif; font-weight: 750; font-variation-settings: "wght" 750;
+  text-transform: uppercase; color: #fdfeff;
+  font-size: 28.8vw; line-height: 0.74; letter-spacing: -0.045em;
+  margin: 0 0 0 -0.02em; padding-top: 0.05em; white-space: nowrap;
+}
+nav.navigation .menu_word > * { display: block; font: inherit; letter-spacing: inherit; color: inherit; margin: 0; }
+nav.navigation .menu-char-mask { padding: 0.12em 0.04em 0.12em; margin: -0.12em -0.04em -0.12em; }
+nav.navigation .menu_media { display: none; }
+
+/* CTA */
+nav.navigation .menu_cta {
+  position: absolute; top: 0.75rem; right: 0.75rem; z-index: 5;
+  display: flex; align-items: center; gap: 0.75rem; cursor: pointer; user-select: none;
+  color: #101112; -webkit-tap-highlight-color: transparent;
+}
+nav.navigation .menu_cta-label {
+  display: none; position: relative; overflow: hidden;
+  font-family: Aspektavf, sans-serif; font-weight: 650; font-variation-settings: "wght" 650;
+  font-size: 1.25rem; line-height: 1; letter-spacing: 0.04em; text-transform: uppercase; color: inherit;
+  transition: color 0.5s cubic-bezier(0.625, 0.05, 0, 1);
+}
+nav.navigation .menu_cta-icon {
+  width: 2rem; height: 2rem; border-radius: 0.5rem; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  background: #f4f5f6; color: #101112; padding: 0.2rem;
+  transition: background-color 0.5s cubic-bezier(0.625, 0.05, 0, 1), color 0.5s cubic-bezier(0.625, 0.05, 0, 1);
+}
+nav.navigation .menu_cta-icon > * { width: 100%; height: 100%; display: block; }
+nav.navigation .menu_cta-icon svg { overflow: visible; }
+nav.navigation .menu_ico-a, nav.navigation .menu_ico-b {
+  transform-box: fill-box; transform-origin: center;
+  transition: transform 0.65s cubic-bezier(0.625, 0.05, 0, 1);
+}
+nav.navigation .menu_cta:hover .menu_cta-icon { background: #101112; color: #fdfeff; }
+nav.navigation .menu_cta:hover .menu_ico-a { transform: translateY(5px); }
+nav.navigation .menu_cta:hover .menu_ico-b { transform: translateY(-5px); }
+nav.navigation[data-navigation-status="active"] .menu_cta { color: #fdfeff; }
+nav.navigation[data-navigation-status="active"] .menu_cta-icon { background: #fdfeff; color: #101112; }
+nav.navigation[data-navigation-status="active"] .menu_cta:hover .menu_cta-icon { background: #3a3b3d; color: #fdfeff; }
+nav.navigation[data-navigation-status="active"] .menu_ico-a,
+nav.navigation[data-navigation-status="active"] .menu_cta:hover .menu_ico-a { transform: translateY(2.5px) rotate(45deg); }
+nav.navigation[data-navigation-status="active"] .menu_ico-b,
+nav.navigation[data-navigation-status="active"] .menu_cta:hover .menu_ico-b { transform: translateY(-2.5px) rotate(-45deg); }
+
+@media (min-width: 992px) {
+  nav.navigation .menu_cta { top: 1.5rem; right: 1.5rem; }
+  nav.navigation .menu_cta-label { display: block; }
+  nav.navigation .menu_cta-icon { width: 2.25rem; height: 2.25rem; }
+
+  nav.navigation .menu_inner { display: block; padding: 0; }
+  nav.navigation .menu_list { position: absolute; left: 66vw; right: 0; top: 7vw; z-index: 3; }
+  nav.navigation .menu_item { margin-bottom: 1.1vw; }
+  nav.navigation .menu_link { font-size: 3.5vw; }
+  nav.navigation .menu_list:has(.menu_link:hover) .menu_link:not(:hover) { opacity: 0.2; }
+
+  nav.navigation .menu_word { position: absolute; left: 1vw; bottom: 1.4vw; font-size: 16vw; z-index: 1; margin: 0; }
+  nav.navigation .menu_socials { position: absolute; left: 4.7vw; bottom: 14.5vw; z-index: 4; margin: 0; gap: 0.6rem; visibility: hidden; }
+  nav.navigation .menu_socials.is-on { visibility: visible; }
+  nav.navigation .menu_media { display: block; position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  nav.navigation .menu_media canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  nav.navigation .menu_img { display: none; }
+}
+@media (min-width: 992px) and (hover: none) {
+  /* touch laptops/tablets in landscape: no hover, so show the contact options right away */
+  nav.navigation .menu_socials { visibility: visible; }
+  nav.navigation .menu_media { display: none; }
+}
