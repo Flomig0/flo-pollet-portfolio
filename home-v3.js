@@ -262,6 +262,7 @@
     pose.sep = 0;
     layout();
     title.style.visibility = "visible";
+    root.classList.add("v2-ready"); // main.css keeps the hero hidden until its layout is built (a slow connection showed the raw page)
 
     let lineSplit = null;
     if (intro) {
@@ -296,6 +297,9 @@
         const bt = e.detail && e.detail.beat;
         for (let k = 1; k <= bt; k++) onBeat(k);
       });
+      // the carousel may already have started its landing before this script got here (slow connection): catch up on the beats it announced
+      const missed = parseInt(carousel.getAttribute("data-glass-beat") || "0", 10);
+      for (let k = 1; k <= missed; k++) onBeat(k);
       setTimeout(() => { // safety net if the carousel never starts
         if (done[1]) return;
         for (let k = 1; k <= 4; k++) onBeat(k);
@@ -1484,8 +1488,21 @@
     });
   }
 
+  // The hero is built as soon as the fonts are there, not at the window's load event: on a slow connection that event comes after every
+  // picture on the page, and the hero sat there as raw, unstyled markup until then.
+  (function () {
+    let ran = false;
+    const go = () => {
+      if (ran) return;
+      ran = true;
+      try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); document.documentElement.classList.add("v2-ready"); }
+    };
+    const fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    Promise.race([fonts, new Promise((r) => setTimeout(r, 2500))]).then(go);
+    setTimeout(go, 3000);
+  })();
+
   function start() {
-    try { initHeroTitle(); } catch (e) { console.warn("home-v2 title", e); }
     try { initBioScene().catch((e) => console.warn("home-v2 bio", e)); } catch (e) { console.warn("home-v2 bio", e); }
     try { initProjectWidths(); } catch (e) { console.warn("home-v2 widths", e); }
     try { initProjectHover(); } catch (e) { console.warn("home-v2 hover", e); }

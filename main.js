@@ -1494,6 +1494,7 @@ async function initLiquidGlassCarousel() {
     function introEvent(beat) {
       if (beat <= introBeat) return;
       introBeat = beat;
+      wrapper.setAttribute("data-glass-beat", String(beat)); // lets the hero script catch up if it starts after the landing did
       wrapper.dispatchEvent(new CustomEvent("glassintro", { detail: { beat } }));
     }
 

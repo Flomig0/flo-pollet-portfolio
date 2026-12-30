@@ -648,3 +648,9 @@ nav.navigation .menu_shade { position: absolute; inset: 0; background: #fff; opa
 .wave_shade { position: absolute; inset: 0; background: #fff; opacity: 0.01; pointer-events: none; display: none; }
 /* while the menu is open or leaving with a page change it must stay visible even when the page container around it is hidden */
 nav.navigation[data-navigation-status="active"], nav.navigation[data-menu-busy] { visibility: visible; }
+
+/* Home landing, slow connections: until the hero script has built its layout (html.v2-ready) and the carousel has its canvas, the raw
+   markup stays hidden. The animations are safety nets so a failed script never leaves the hero invisible. */
+html:has([data-v2-title]):not(.v2-ready) section.home-header { visibility: hidden; animation: v2-ready-fallback 0s 14s forwards; }
+html:has([data-v2-title]) [data-glass-intro]:not([data-glass-carousel="canvas"]) { visibility: hidden; animation: v2-ready-fallback 0s 16s forwards; }
+@keyframes v2-ready-fallback { to { visibility: visible; } }
