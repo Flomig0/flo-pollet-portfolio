@@ -8,6 +8,25 @@
   if (!window.gsap || !window.ScrollTrigger) return;
   gsap.registerPlugin(ScrollTrigger);
   if (window.SplitText) gsap.registerPlugin(SplitText);
+  // phone browsers grow and shrink the viewport as their address bar hides; ScrollTrigger must not rebuild on that
+  ScrollTrigger.config({ ignoreMobileResize: true });
+
+  // the tall viewport (address bar hidden), read once from a probe so it stays the same while the bars move; layouts that
+  // are pinned for the whole scroll use it, so no gap opens at the bottom when the bar collapses
+  let lvhProbe = null;
+  const stableVH = () => {
+    try {
+      if (!lvhProbe) {
+        lvhProbe = document.createElement("div");
+        lvhProbe.setAttribute("aria-hidden", "true");
+        lvhProbe.style.cssText = "position:fixed;left:0;top:0;width:0;height:100lvh;visibility:hidden;pointer-events:none";
+        document.body.appendChild(lvhProbe);
+      }
+      const h = lvhProbe.offsetHeight;
+      if (h > 0) return Math.max(h, window.innerHeight);
+    } catch (e) {}
+    return window.innerHeight;
+  };
 
   // the site's own corner radius ("Corner Radius / Small" variable), so every image and video matches
   const cornerPx = () => {
@@ -672,7 +691,7 @@
         const dir = i % 2 ? 1 : -1;
         // image parallax inside the print, same settings as .image-parallax (9% of the picture's height across its pass through the viewport, smoothed); only on pages that opt in
         if (window.__glRipple) {
-          const vh = window.innerHeight;
+          const vh = stableVH();
           const ph = it.ch * sc * scY;
           const p = Math.max(0, Math.min(1, (vh - (cy - ph / 2)) / (vh + ph)));
           it.par = it.par === undefined ? p : it.par + (p - it.par) * 0.12;
@@ -805,7 +824,7 @@
       function build() {
         teardown();
         const vw = window.innerWidth;
-        const vh = window.innerHeight;
+        const vh = stableVH();
         lastW = vw;
         lastH = vh;
         stage.style.height = vh + "px";
@@ -1033,7 +1052,7 @@
         clearTimeout(rt);
         rt = setTimeout(() => {
           const dw = Math.abs(window.innerWidth - lastW);
-          const dh = Math.abs(window.innerHeight - lastH);
+          const dh = Math.abs(stableVH() - lastH);
           // ignore the mobile address bar growing and shrinking
           if (dw > 2 || dh > lastH * 0.15) build();
         }, 250);
