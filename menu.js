@@ -9,7 +9,7 @@
   const canHover = window.matchMedia("(hover: hover)");
   const hoverMode = () => wide.matches && canHover.matches;
 
-  const IMG = { home: { left: 4.7 }, projects: { left: 16.5 }, about: { left: 25.8 } }; // vw, left edge of each image
+  const IMG = { home: { left: 4.7, bottom: 10.7 }, projects: { left: 16.5, bottom: 7.7 }, about: { left: 26.5, bottom: 10.6 } }; // vw, left edge and bottom edge of each image (from the Figma hover screens)
   const IMG_W = 20, IMG_H = 23.5, IMG_BOTTOM = 6; // vw
   const WORDS = { home: "Home", projects: "Projects", about: "About", contact: "Contact" };
 
@@ -54,23 +54,26 @@
     const W = window.innerWidth;
     return poly([[-10, -6000], [W + 10, -6000]].concat(frontLine(p)));
   }
-  // light on the front: 20 translucent bands, each running from the front back by a growing distance, so the edge is brightest and fades behind it
+  // light across the whole panel while it is still "bent": 24 translucent bands, each from the front back by a growing distance, so it is
+  // brightest at the front and fades gently over the entire sheet; it fades away as the panel finishes flat
   let shades = null;
+  const NSH = 24;
   function renderShade(p) {
     if (!panel) return;
     if (!shades) {
       shades = [];
-      for (let k = 0; k < 20; k++) { const d = document.createElement("div"); d.className = "menu_shade"; d.setAttribute("aria-hidden", "true"); panel.insertBefore(d, panel.firstChild); shades.push(d); }
+      for (let k = 0; k < NSH; k++) { const d = document.createElement("div"); d.className = "menu_shade"; d.setAttribute("aria-hidden", "true"); panel.insertBefore(d, panel.firstChild); shades.push(d); }
     }
     const on = p > 0.002 && p < 0.998;
-    const A = Math.min(window.innerWidth, window.innerHeight) * 0.22;
-    const edge = Math.sin(Math.PI * Math.min(1, Math.max(0, p))); // fades in and out with the wipe
+    const H = window.innerHeight;
+    const k0 = Math.min(1, p * 5) * Math.pow(1 - p, 0.8) * 1.45;     // ramps in at the start, gone when flat
+    const front = frontLine(p, 0);
     shades.forEach((d, k) => {
       d.style.display = on ? "block" : "none";
       if (!on) return;
-      const dist = A * 1.1 * Math.pow((k + 1) / 20, 1.7) + 4;
-      d.style.opacity = (0.0085 * Math.pow(edge, 0.6)).toFixed(4);
-      d.style.clipPath = poly(frontLine(p, 0).concat(frontLine(p, -dist).reverse()));
+      const dist = H * 1.25 * Math.pow((k + 1) / NSH, 1.5) + 4;
+      d.style.opacity = (0.0072 * k0).toFixed(4);
+      d.style.clipPath = poly(front.concat(frontLine(p, -dist).reverse()));
     });
   }
   function renderWipe() { panel.style.clipPath = clipFor(wipe.p); renderShade(wipe.p); }
@@ -153,26 +156,35 @@
   const VERT = `
     uniform vec2 uBend; uniform vec2 uSize;
     varying vec2 vUv; varying vec3 vN;
-    // the edge on the side of the bend folds toward the viewer and fans out, the far edge stays put
-    // q is the unit plane (-0.5..0.5); the mesh is scaled to the card size afterwards. Returns the unit-plane position and the fold height in px.
-    vec3 deform(vec3 q) {
-      vec2 a = q.xy * 2.0;
-      float wx = pow(smoothstep(-1.0, 1.0, a.x * sign(uBend.x)), 2.0);
-      float wy = pow(smoothstep(-1.0, 1.0, a.y * sign(uBend.y)), 2.0);
-      float z = (abs(uBend.x) * wx * uSize.x + abs(uBend.y) * wy * uSize.y) * 1.25;
-      // perspective around the card's own centre: the lifted edge grows, the card as a whole stays exactly where it is
-      float s = 1.0 / (1.0 - z / (max(uSize.x, uSize.y) * 4.0));
-      return vec3(q.xy * s, z);
+    // The edge on the side of the bend curls up toward the viewer like a sheet of paper: past a hinge line the card wraps around a
+    // small cylinder, so a strong bend shows the back of the card. Along one axis; v is the coordinate toward the curling edge.
+    vec2 curl(float v, float S, float amt) {
+      float b = clamp(amt, 0.0, 1.0);
+      float c = 0.4 * S * b;               // how much of the card curls
+      float r = 0.15 * S;                  // radius of the roll
+      float h = 0.5 * S - c;               // hinge
+      if (v <= h) return vec2(v, 0.0);
+      float phi = (v - h) / r;
+      return vec2(h + r * sin(phi), r * (1.0 - cos(phi)));
     }
-    vec3 px(vec3 d) { return vec3(d.xy * uSize, d.z); }
+    // q is the unit plane (-0.5..0.5); the mesh is scaled to the card size afterwards. Returns the position in px (x, y, z).
+    vec3 deform(vec3 q) {
+      vec2 p = q.xy * uSize;
+      float sx = uBend.x < 0.0 ? -1.0 : 1.0, sy = uBend.y < 0.0 ? -1.0 : 1.0;
+      vec2 cx = curl(p.x * sx, uSize.x, abs(uBend.x));
+      vec2 cy = curl(p.y * sy, uSize.y, abs(uBend.y));
+      vec3 o = vec3(cx.x * sx, cy.x * sy, cx.y + cy.y);
+      float s = 1.0 / (1.0 - o.z / (max(uSize.x, uSize.y) * 5.0)); // slight perspective around the card's own centre
+      o.xy *= s;
+      return o;
+    }
     void main() {
       vUv = uv;
-      vec3 d0 = deform(position);
-      vec3 p0 = px(d0);
-      vec3 pX = px(deform(position + vec3(0.01, 0.0, 0.0)));
-      vec3 pY = px(deform(position + vec3(0.0, 0.01, 0.0)));
+      vec3 p0 = deform(position);
+      vec3 pX = deform(position + vec3(0.004, 0.0, 0.0));
+      vec3 pY = deform(position + vec3(0.0, 0.004, 0.0));
       vN = normalize(cross(pX - p0, pY - p0));
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(d0, 1.0);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0.xy / uSize, p0.z, 1.0);
     }`;
   const FRAG = `
     uniform sampler2D uTex; uniform vec2 uCover; uniform vec2 uSize; uniform float uA; uniform float uB; uniform float uR;
@@ -186,9 +198,10 @@
       vec2 uv = (vUv - 0.5) * uCover + 0.5;
       vec3 c = texture2D(uTex, uv).rgb;
       vec3 L = normalize(vec3(-0.35, 0.55, 0.8));
-      vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+      vec3 n = normalize(vN);
+      if (!gl_FrontFacing) { n = -n; c = vec3(0.955, 0.95, 0.94); }   // the back of the card is paper white
       float lit = clamp((dot(n, L) - L.z) * 2.2, -1.0, 1.0);
-      c *= 1.0 + 0.1 * lit;                                  // about 10% light and shade on the fold, flat card untouched
+      c *= 1.0 + 0.16 * lit;                                 // light and shade on the curl, a flat card is untouched
       gl_FragColor = vec4(c, a);
     }`;
 
@@ -209,8 +222,8 @@
       qa("[data-menu-img]", media).forEach((img) => {
         const key = img.getAttribute("data-menu-img");
         const u = { uTex: { value: null }, uCover: { value: new THREE.Vector2(1, 1) }, uSize: { value: new THREE.Vector2(100, 100) }, uA: { value: -0.2 }, uB: { value: -0.2 }, uR: { value: 5 }, uBend: { value: new THREE.Vector2(0, 0) } };
-        const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, transparent: true, depthTest: false });
-        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 14, 18), mat);
+        const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: u, transparent: true, depthTest: true, depthWrite: true });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 64, 80), mat);
         mesh.visible = false; scene.add(mesh);
         items[key] = { key, mesh, u, loaded: false, shown: false, tw: null };
         const src = img.currentSrc || img.src;
@@ -244,7 +257,7 @@
       const cfg = IMG[it.key]; if (!cfg) return;
       const w = IMG_W * vw, h = IMG_H * vw;
       it.mesh.scale.set(w, h, 1);
-      it.mesh.position.set(cfg.left * vw + w / 2 - gl.W / 2, -gl.H / 2 + IMG_BOTTOM * vw + h / 2, 0);
+      it.mesh.position.set(cfg.left * vw + w / 2 - gl.W / 2, -gl.H / 2 + cfg.bottom * vw + h / 2, 0);
       it.u.uSize.value.set(w, h);
       if (it.aspect) {
         const ra = w / h;
@@ -265,8 +278,8 @@
     pvx += (rawvx - pvx) * Math.min(1, 0.3 * f); pvy += (rawvy - pvy) * Math.min(1, 0.3 * f);
     // the card only bends, it never moves. Vertical is the stronger axis, horizontal stays subtle.
     // lean: where the cursor sits along the row (x) and the screen (y); velocity adds a little on top (scene y points up)
-    const tx = Math.max(-0.7, Math.min(0.7, (rowActive ? nx * 0.6 : 0)));
-    const ty = Math.max(-1.1, Math.min(1.1, (rowActive ? -ny * 1.0 : 0) - pvy / 3500 + gl.kick));
+    const tx = Math.max(-0.6, Math.min(0.6, (rowActive ? nx * 0.42 : 0)));
+    const ty = Math.max(-0.85, Math.min(0.85, (rowActive ? -ny * 0.62 : 0) - pvy / 4500 + gl.kick));
     gl.bx += (tx - gl.bx) * Math.min(1, 0.09 * f);
     gl.by += (ty - gl.by) * Math.min(1, 0.09 * f);
     let live = false;
@@ -284,7 +297,7 @@
     if (it.tw) it.tw.kill();
     it.shown = true;
     it.u.uA.value = -0.2; it.u.uB.value = -0.2;
-    gl.kick = 0.55; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
+    gl.kick = 0.5; gsap.to(gl, { kick: 0, duration: 1.1, ease: "expo.out" });
     it.tw = gsap.to(it.u.uB, { value: 1.2, duration: reduced ? 0 : 0.75, ease: "power3.out" });
     startLoop();
   }
