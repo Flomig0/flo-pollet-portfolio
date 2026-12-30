@@ -54,13 +54,13 @@
     const W = window.innerWidth;
     return poly([[-10, -6000], [W + 10, -6000]].concat(frontLine(p)));
   }
-  // light on the front: 7 translucent bands, each running from the front back by a growing distance, so the edge is brightest and fades behind it
+  // light on the front: 20 translucent bands, each running from the front back by a growing distance, so the edge is brightest and fades behind it
   let shades = null;
   function renderShade(p) {
     if (!panel) return;
     if (!shades) {
       shades = [];
-      for (let k = 0; k < 7; k++) { const d = document.createElement("div"); d.className = "menu_shade"; d.setAttribute("aria-hidden", "true"); panel.insertBefore(d, panel.firstChild); shades.push(d); }
+      for (let k = 0; k < 20; k++) { const d = document.createElement("div"); d.className = "menu_shade"; d.setAttribute("aria-hidden", "true"); panel.insertBefore(d, panel.firstChild); shades.push(d); }
     }
     const on = p > 0.002 && p < 0.998;
     const A = Math.min(window.innerWidth, window.innerHeight) * 0.22;
@@ -68,8 +68,8 @@
     shades.forEach((d, k) => {
       d.style.display = on ? "block" : "none";
       if (!on) return;
-      const dist = A * 0.14 * (k + 1) * (k + 1) / 3.2 + 6;
-      d.style.opacity = (0.035 * Math.pow(edge, 0.6)).toFixed(4);
+      const dist = A * 1.1 * Math.pow((k + 1) / 20, 1.7) + 4;
+      d.style.opacity = (0.0085 * Math.pow(edge, 0.6)).toFixed(4);
       d.style.clipPath = poly(frontLine(p, 0).concat(frontLine(p, -dist).reverse()));
     });
   }
