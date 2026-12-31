@@ -3216,10 +3216,11 @@ async function initAboutCards() {
   const STACK_START = 0.97; // stacked: each card starts when its own top is this far down the screen...
   const STACK_END = 0.45; // ...and has landed when its top reaches this height
   const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
-  const TWIRL = Math.PI * 2; // the turn about a vertical axis before landing (a full turn: you see the white back on the way)
+  const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
   const FOLD_START = 0.85; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
-  const RISE = 0.28; // the card also climbs this share of its height while flying in
+  const START_UP = 0.4; // the card starts this share of the screen height above its place, so it comes in diagonally
+  const BOW = 0.45; // how much the path bows (0 = straight diagonal, higher = wider swoop)
   const SMOOTH = 9; // how quickly the cards follow the scroll (per second; higher = tighter)
   const LENS = 30; // field of view in degrees
 
@@ -3515,8 +3516,16 @@ async function initAboutCards() {
       const eq = 1 - Math.pow(1 - q, 2.2);
       // where it starts: just outside the screen on its side
       const startX = from < 0 ? -(CW / 2 + w * 0.8) : CW / 2 + w * 0.8;
-      c.mesh.position.set(cx + (startX - cx) * (1 - e), cy - RISE * h * (1 - e), 0);
-      c.mesh.rotation.set(0, -from * TWIRL * (1 - eq), -from * ROLL * (1 - ease3(q)) * -1);
+      const up = Math.min(CH * START_UP, h * 1.8 + 40);
+      // a quadratic curve: it starts high at the side, the control point sits high and nearer the middle, and it swoops down into place
+      const t = e;
+      const x0 = startX;
+      const y0 = cy + up;
+      const x1 = cx + (startX - cx) * (0.5 - BOW * 0.5);
+      const y1 = cy + up * (0.75 + BOW * 0.6);
+      const mt = 1 - t;
+      c.mesh.position.set(mt * mt * x0 + 2 * mt * t * x1 + t * t * cx, mt * mt * y0 + 2 * mt * t * y1 + t * t * cy, 0);
+      c.mesh.rotation.set(0, -from * TWIRL * (1 - eq), from * ROLL * (1 - ease3(q)));
       c.mat.uniforms.uBend.value = FOLD_START * Math.pow(1 - clamp01(p / 0.94), 1.5);
       c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
       // the picture drifts a little with the page, like the parallax of the flat tiles
