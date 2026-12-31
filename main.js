@@ -3220,6 +3220,7 @@ async function initAboutCards() {
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
   const FOLD_START = 1.0; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
   const STACK_FOLD = 1.04; // the middle card's starting fold when stacked (a little deeper than on wide screens)
+  const WIDE_ROLL = 1.9; // wide screens: the starting tilt in radians (top of the card leaning left), held until the glide begins and relaxed through it
   const WIDE_FOLD = 1.25; // wide screens: the starting fold, held until the sideways glide begins and then relaxed through it
   const START_UP = 0.4; // the card starts this share of the screen height above its place, so it comes in diagonally
   const BOW = 0.45; // how much the path bows (0 = straight diagonal, higher = wider swoop)
@@ -3553,6 +3554,8 @@ async function initAboutCards() {
       const x2 = cx - w * 0.5;
       const y2 = cy + h * 0.04;
       let wideFold = 0;
+      let wideRoll = 0;
+      let wideTwirl = 0;
       const t = e;
       const mt = 1 - t;
       const b0 = mt * mt * mt;
@@ -3568,6 +3571,8 @@ async function initAboutCards() {
         const tx = u * u * (3 - 2 * u);
         c.mesh.position.set(x0 + (cx - x0) * tx, y0 + (cy - y0) * ty, 0);
         wideFold = WIDE_FOLD * Math.pow(1 - tx, 0.85);
+        wideRoll = WIDE_ROLL * Math.pow(1 - tx, 0.9);
+        wideTwirl = TWIRL * Math.pow(1 - tx, 1.1);
       }
       if (hasMid && rank === 1) midE = ease3(clamp01((p - 0.2) / 0.8)); // the outer cards hold together a moment, then part
       if (isOuter) {
@@ -3582,7 +3587,9 @@ async function initAboutCards() {
           c.mesh.position.x += (rank === 0 ? 1 : -1) * (gap / 2) * (1 - e);
         }
       }
-      c.mesh.rotation.set(0, isOuter ? 0 : -from * TWIRL * (1 - eq), isOuter ? 0 : (stacked ? from : -from) * ROLL * (1 - ease3(q)));
+      if (isOuter) c.mesh.rotation.set(0, 0, 0);
+      else if (stacked) c.mesh.rotation.set(0, -from * TWIRL * (1 - eq), from * ROLL * (1 - ease3(q)));
+      else c.mesh.rotation.set(0, -from * wideTwirl, wideRoll);
       c.mat.uniforms.uBend.value = isOuter ? 0 : (stacked ? STACK_FOLD * Math.pow(1 - clamp01(p / 0.94), 1.2) : wideFold);
       c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
       // the picture drifts a little with the page, like the parallax of the flat tiles
