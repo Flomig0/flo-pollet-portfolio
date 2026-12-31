@@ -3218,8 +3218,8 @@ async function initAboutCards() {
   const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
   const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
-  const FOLD_START = 0.85; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
-  const STACK_FOLD = 1.0; // the middle card's starting fold when stacked (a little deeper than on wide screens)
+  const FOLD_START = 1.0; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
+  const STACK_FOLD = 1.1; // the middle card's starting fold when stacked (a little deeper than on wide screens)
   const START_UP = 0.4; // the card starts this share of the screen height above its place, so it comes in diagonally
   const BOW = 0.45; // how much the path bows (0 = straight diagonal, higher = wider swoop)
   const SMOOTH = 9; // how quickly the cards follow the scroll (per second; higher = tighter)
@@ -3291,9 +3291,12 @@ async function initAboutCards() {
     }
   `;
 
+  // The canvas lives in the page (position:absolute in document space) rather than fixed to the screen: it then scrolls natively with
+  // the page (on phones the compositor moves it, so cards never jitter against the page), and every card is placed relative to the
+  // canvas's own live rectangle. It covers the gallery plus the room above it that the cards fly in through.
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
-  canvas.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2;display:block;visibility:hidden";
+  canvas.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;z-index:2;display:block;visibility:hidden";
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
@@ -3301,17 +3304,25 @@ async function initAboutCards() {
     console.warn("About cards: no WebGL", e);
     return;
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
   renderer.autoClear = false;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(LENS, 1, 10, 20000);
   document.body.appendChild(canvas);
-  let CW = 1;
-  let CH = 1;
-  const resize = () => {
-    CW = Math.max(1, canvas.clientWidth);
-    CH = Math.max(1, canvas.clientHeight);
+  // a probe that is always the tallest the screen gets (browser bars hidden), so nothing changes size while bars slide in and out
+  const probe = document.createElement("div");
+  probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:100lvh;visibility:hidden;pointer-events:none";
+  document.body.appendChild(probe);
+  const stableVH = () => probe.offsetHeight || window.innerHeight;
+  let CW = 0;
+  let CH = 0;
+  const sizeCanvas = (wantW, wantH) => {
+    if (Math.abs(wantW - CW) < 1 && Math.abs(wantH - CH) < 1) return;
+    CW = wantW;
+    CH = wantH;
+    canvas.style.width = CW + "px";
+    canvas.style.height = CH + "px";
+    renderer.setPixelRatio(Math.max(1, Math.min(window.devicePixelRatio || 1, 2, 4000 / CH)));
     renderer.setSize(CW, CH, false);
     camera.aspect = CW / CH;
     const dist = CH / 2 / Math.tan((LENS * Math.PI) / 360); // the plane z = 0 is drawn 1:1 in CSS pixels
@@ -3320,7 +3331,6 @@ async function initAboutCards() {
     camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
   };
-  resize();
 
   // ---------------- media ----------------
   const loader = new THREE.TextureLoader();
@@ -3476,10 +3486,22 @@ async function initAboutCards() {
     }
     const dt = Math.min(0.05, (deltaMs || 16) / 1000);
     const k = 1 - Math.exp(-dt * SMOOTH);
-    const vh = window.innerHeight;
+    const vh = stableVH();
     const rects = cards.map((c) => c.el.getBoundingClientRect());
     if (rects.some((r) => r.width < 2)) return;
     const gr = gallery.getBoundingClientRect();
+    // canvas: from well above the gallery (room for the flight in) to just below it, and as wide as the page
+    const hMax = Math.max(...rects.map((r) => r.height));
+    const TOP = Math.round(vh * 0.95 + hMax * 1.2);
+    sizeCanvas(document.documentElement.clientWidth, Math.round(gr.height + TOP + 40));
+    let cr = canvas.getBoundingClientRect();
+    const fixY = gr.top - TOP - cr.top;
+    const fixX = -cr.left;
+    if (Math.abs(fixY) > 0.4 || Math.abs(fixX) > 0.4) {
+      canvas.style.top = (parseFloat(canvas.style.top) || 0) + fixY + "px";
+      canvas.style.left = (parseFloat(canvas.style.left) || 0) + fixX + "px";
+      cr = canvas.getBoundingClientRect();
+    }
     const spreadX = Math.max(...rects.map((r) => r.left)) - Math.min(...rects.map((r) => r.left));
     const spreadY = Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top));
     const stacked = spreadY > spreadX;
@@ -3516,22 +3538,27 @@ async function initAboutCards() {
         c.mat.uniforms.uSize.value.set(w, h);
         c.mat.uniforms.uRadius.value = radiusPx(c.el);
       }
-      const cx = r.left + r.width / 2 - CW / 2;
-      const cy = CH / 2 - (r.top + r.height / 2);
+      const cx = r.left + r.width / 2 - (cr.left + CW / 2);
+      const cy = CH / 2 - (r.top + r.height / 2 - cr.top);
       const e = ease3(p);
       const q = clamp01(p / SETTLE);
       const eq = 1 - Math.pow(1 - q, 2.2);
-      // where it starts: just outside the screen on its side
-      const startX = from < 0 ? -(CW / 2 + w * 0.8) : CW / 2 + w * 0.8;
-      const up = Math.min(CH * START_UP, h * 1.8 + 40);
-      // a quadratic curve: it starts high at the side, the control point sits high and nearer the middle, and it swoops down into place
+      // an L-shaped path (a smooth cubic Bezier): it drops in from above the screen almost vertically, bends towards its place and
+      // finishes moving sideways into it
+      const dx = Math.min(CW * 0.3, w * 0.9);
+      const x0 = cx + from * dx;
+      const y0 = CH / 2 + cr.top + h * 0.75; // just above the top edge of the screen
+      const x1 = x0;
+      const y1 = y0 + (cy - y0) * 0.8;
+      const x2 = cx + from * dx * 0.5;
+      const y2 = cy;
       const t = e;
-      const x0 = startX;
-      const y0 = cy + up;
-      const x1 = cx + (startX - cx) * (0.5 - BOW * 0.5);
-      const y1 = cy + up * (0.75 + BOW * 0.6);
       const mt = 1 - t;
-      c.mesh.position.set(mt * mt * x0 + 2 * mt * t * x1 + t * t * cx, mt * mt * y0 + 2 * mt * t * y1 + t * t * cy, 0);
+      const b0 = mt * mt * mt;
+      const b1 = 3 * mt * mt * t;
+      const b2 = 3 * mt * t * t;
+      const b3 = t * t * t;
+      c.mesh.position.set(b0 * x0 + b1 * x1 + b2 * x2 + b3 * cx, b0 * y0 + b1 * y1 + b2 * y2 + b3 * cy, 0);
       if (hasMid && rank === 1) midE = e;
       if (isOuter) {
         // the outer cards never fly: they sit in line, tucked together with no gap, and part as the middle card arrives
@@ -3545,8 +3572,8 @@ async function initAboutCards() {
           c.mesh.position.x += (rank === 0 ? 1 : -1) * (gap / 2) * (1 - e);
         }
       }
-      c.mesh.rotation.set(0, isOuter ? 0 : -from * TWIRL * (1 - eq), isOuter ? 0 : from * ROLL * (1 - ease3(q)));
-      c.mat.uniforms.uBend.value = isOuter ? 0 : (stacked ? STACK_FOLD : FOLD_START) * Math.pow(1 - clamp01(p / 0.94), 1.5);
+      c.mesh.rotation.set(0, isOuter ? 0 : -from * TWIRL * (1 - eq), isOuter ? 0 : (stacked ? from : -from) * ROLL * (1 - ease3(q)));
+      c.mat.uniforms.uBend.value = isOuter ? 0 : (stacked ? STACK_FOLD : FOLD_START) * Math.pow(1 - clamp01(p / 0.94), 1.2);
       c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
       // the picture drifts a little with the page, like the parallax of the flat tiles
       const par = clamp01((vh - r.top) / (vh + r.height));
@@ -3567,8 +3594,6 @@ async function initAboutCards() {
   };
 
   // ---------------- lifecycle ----------------
-  const onResize = () => resize();
-  window.addEventListener("resize", onResize);
   const io = new IntersectionObserver(
     (entries) => {
       active = entries.some((e) => e.isIntersecting);
@@ -3586,7 +3611,7 @@ async function initAboutCards() {
   aboutCards = {
     destroy() {
       gsap.ticker.remove(tick);
-      window.removeEventListener("resize", onResize);
+      probe.remove();
       io.disconnect();
       setOriginalsHidden(false);
       cards.forEach((c) => {
