@@ -3220,7 +3220,7 @@ async function initAboutCards() {
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
   const FOLD_START = 1.0; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
   const STACK_FOLD = 1.04; // the middle card's starting fold when stacked (a little deeper than on wide screens)
-  const WIDE_ROLL = 1.9; // wide screens: the starting tilt in radians (top of the card leaning left), held until the glide begins and relaxed through it
+  const WIDE_ROLL = 1.0; // wide screens: the starting tilt in radians (top of the card leaning left), held until the glide begins and relaxed through it
   const WIDE_FOLD = 1.25; // wide screens: the starting fold, held until the sideways glide begins and then relaxed through it
   const START_UP = 0.4; // the card starts this share of the screen height above its place, so it comes in diagonally
   const BOW = 0.45; // how much the path bows (0 = straight diagonal, higher = wider swoop)
@@ -3572,7 +3572,7 @@ async function initAboutCards() {
         c.mesh.position.set(x0 + (cx - x0) * tx, y0 + (cy - y0) * ty, 0);
         wideFold = WIDE_FOLD * Math.pow(1 - tx, 0.85);
         wideRoll = WIDE_ROLL * Math.pow(1 - tx, 0.9);
-        wideTwirl = TWIRL * Math.pow(1 - tx, 1.1);
+        wideTwirl = TWIRL * 0.7 * Math.pow(1 - tx, 1.1);
       }
       if (hasMid && rank === 1) midE = ease3(clamp01((p - 0.2) / 0.8)); // the outer cards hold together a moment, then part
       if (isOuter) {
