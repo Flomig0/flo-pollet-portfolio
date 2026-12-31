@@ -671,7 +671,7 @@ section.footer .footer-links_container { order: 1; width: 100%; display: flex; f
 section.footer .footer-link { padding-top: 0; }
 section.footer .footer-contact-socials_container { order: 2; width: 100%; flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: 1.25rem; }
 section.footer .footer-socials-copyright_container { width: 100%; }
-section.footer .footer-logo-links_container > img { order: 3; display: block; width: 100%; height: auto; max-width: none; margin: 0; }
+section.footer .footer-wordmark { order: 3; display: block; width: max-content; max-width: 100%; margin: 0; }
 
 section.footer .menu_socials { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px 1.5rem; margin: 0; }
 section.footer .menu_social:first-child { flex-basis: 100%; }
@@ -702,9 +702,9 @@ section.footer .menu_social:not([data-fc-ready]) { clip-path: inset(100% 0% 0% 0
   section.footer .footer-links_container { order: 0; grid-column: 2; grid-row: 1; }
   section.footer .footer-contact-socials_container { order: 0; grid-column: 2; grid-row: 2; align-self: end; }
   /* FL'27 is set in vw and stays pinned to the bottom of the viewport while the footer scrolls past, inside the footer */
-  section.footer .footer-logo-links_container > img {
+  section.footer .footer-wordmark {
     order: 0; grid-column: 1; grid-row: 1 / span 2; align-self: end;
-    width: 44vw; position: sticky; bottom: 1.5rem;
+    position: sticky; bottom: 1.5rem;
   }
   section.footer .menu_socials { column-gap: 3rem; }
   section.footer .menu_social:first-child { flex-basis: auto; }
