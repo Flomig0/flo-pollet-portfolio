@@ -3163,7 +3163,7 @@ function initAll() {
     initShowreel,
     initBrandReveal,
     initMockupGrid,
-    initAboutSphere,
+    initAboutCards,
   ].forEach((fn) => {
     try {
       const result = fn();
@@ -3185,21 +3185,21 @@ if (document.readyState === "loading") {
 
 
 // =====================================================
-// About page: the gallery tiles on an invisible sphere
+// About page: the gallery cards travel in on scroll
 // =====================================================
-// The three tiles (two videos and a portrait) are drawn in WebGL as sheets of paper wrapped around an invisible, slightly oval
-// sphere that turns sideways by itself (and a bit faster as the page scrolls). The sheet facing the camera has a corner folded
-// inwards, the way a sheet would follow the sphere; sheets further round narrow and lean away, and a sheet seen from behind shows
-// a white back. Sheets that leave the gallery's window are cut by its edge, so they slide in from and out behind it.
-// On wide screens the sphere is sized so the outer sheets end at the edges of the page grid; on phones the front sheet takes most
-// of the width and its neighbours are cut by the edges. The original tiles from Webflow are only the source of the media and of
-// the crop (their aspect ratio); while the sphere runs they are not shown and the sphere sets the gallery's height.
-let aboutSphere = null;
+// The gallery tiles (two videos and a portrait) are drawn in WebGL as sheets of paper that fly in from the side while you scroll:
+// they come in rolled over (bottom edge first), twirling about a vertical axis with a corner fold that relaxes, and settle exactly
+// on their place in the Webflow layout (flat, same crop, same corners), so the end state is the page as designed.
+//   wide screens: all three come from the left, one after the other
+//   stacked layouts (tablet / phone): left, right, left, each as it scrolls into view
+// The original tiles stay in the layout as the spacers and the source of the pictures; they are only hidden while the canvas runs.
+// Progress is read from each tile's live position on every frame (not from a measured-once trigger) and smoothed a little.
+let aboutCards = null;
 
-async function initAboutSphere() {
-  if (aboutSphere) {
-    aboutSphere.destroy();
-    aboutSphere = null;
+async function initAboutCards() {
+  if (aboutCards) {
+    aboutCards.destroy();
+    aboutCards = null;
   }
   const gallery = document.querySelector(".about-gallery_container-gallery");
   if (!gallery || reducedMotion) return;
@@ -3210,22 +3210,22 @@ async function initAboutSphere() {
   if (!gallery.isConnected) return;
 
   // ---------------- SETTINGS ----------------
-  const SPEED_SECONDS = 7; // seconds one sheet takes to move on to the next sheet's place
-  const FOLD_FRONT = 0.4; // corner fold of the sheet facing the camera (0 flat, 1 fully turned over); folds inwards, away from you
-  const FOLD_SIDE = 0.15; // and of a sheet far round the sphere
-  const SPHERE_REPEATS = 3; // each picture appears this many times around the sphere, so three are always in view
-  const OVAL = 1.25; // how much less the sphere curves up and down than sideways (1 = a true sphere, bigger = more oval)
-  const FILL = 0.985; // how much of its step round the sphere a sheet covers: the rest is the gap between sheets (smaller = wider gaps)
-  const PHONE_FRONT = 0.64; // phones: the front sheet's width as a share of the gallery's width
-  const SCROLL_BOOST = 0.0006; // extra turn (radians) per pixel scrolled
-  const LENS = 16; // field of view in degrees: a long lens keeps the perspective from making the sheets' edges smile
-  const PAD_X = 10; // px the canvas reaches past the gallery sideways
-  const PAD_Y = 44; // and up and down
-  const ENTER = 1.25; // radians the sphere has still to turn when it first appears, so the sheets slide in from the sides
+  const WIDE_START = 0.92; // wide screens: the first card starts when the gallery's top is this far down the screen (1 = bottom edge)...
+  const WIDE_END = 0.22; // ...and the last has landed when it reaches this height
+  const WIDE_STAGGER = 0.2; // share of that scroll distance each card waits after the one before it
+  const STACK_START = 0.97; // stacked: each card starts when its own top is this far down the screen...
+  const STACK_END = 0.45; // ...and has landed when its top reaches this height
+  const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
+  const TWIRL = Math.PI * 2; // the turn about a vertical axis before landing (a full turn: you see the white back on the way)
+  const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
+  const FOLD_START = 0.85; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
+  const RISE = 0.28; // the card also climbs this share of its height while flying in
+  const SMOOTH = 9; // how quickly the cards follow the scroll (per second; higher = tighter)
+  const LENS = 30; // field of view in degrees
 
   const VERT = `
     uniform vec2 uSize, uDir;
-    uniform float uTheta, uR, uRc, uFold;
+    uniform float uBend;
     varying vec2 vUv;
     varying vec3 vNormalV;
 
@@ -3240,16 +3240,11 @@ async function initAboutSphere() {
     }
 
     vec3 deform(vec3 q) {
-      // 1. the corner fold, in the plane of the sheet; it turns away from the viewer, the way the sheet curves on the sphere
       vec2 p = q.xy;
       float S = abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y;
       float v = dot(p, uDir);
-      vec2 cv = curl(v, S, uFold);
-      vec3 f = vec3(p + uDir * (cv.x - v), -cv.y);
-      // 2. wrapped around the sphere: sideways by angle, up and down by a gentler curve (the oval)
-      float phi = uTheta + f.x / uR;
-      float r = uR + f.z - f.y * f.y / (2.0 * uRc);
-      return vec3(r * sin(phi), f.y, r * cos(phi) - uR);
+      vec2 cv = curl(v, S, uBend * 1.1);
+      return vec3(p + uDir * (cv.x - v), cv.y);
     }
 
     void main() {
@@ -3262,11 +3257,11 @@ async function initAboutSphere() {
       gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
     }
   `;
-  // The textures are read as plain numbers (no colour space conversion in either direction), so the pictures come out exactly as
-  // they are in the page: the converted path made every picture look lifted and washed.
+  // The pictures are read as plain numbers and written back unchanged (no colour space conversion either way), so they come out
+  // exactly as in the page; the converted path made pictures look lifted and washed.
   const FRAG = `
     uniform sampler2D uTex;
-    uniform vec2 uSize;
+    uniform vec2 uSize, uPar;
     uniform float uImg, uRadius, uReady;
     varying vec2 vUv;
     varying vec3 vNormalV;
@@ -3281,11 +3276,11 @@ async function initAboutSphere() {
     void main() {
       vec3 n = normalize(vNormalV);
       if (!gl_FrontFacing) n = -n;
-      vec3 col = texture2D(uTex, cover(vUv)).rgb;
-      if (uReady < 0.5) col = vec3(0.82); // a picture that never arrived: plain grey paper
-      // the back of the sheet is plain white paper
-      if (!gl_FrontFacing) col = vec3(0.97);
-      col *= 1.0 + 0.07 * (n.z - 1.0); // sheets turning away from the camera get a touch darker, so the sphere reads
+      vec3 col = texture2D(uTex, (cover(vUv) - 0.5) / uPar.x + 0.5 + vec2(0.0, uPar.y)).rgb;
+      if (uReady < 0.5) col = vec3(0.82);
+      // the back of the sheet: white paper with the faintest ghost of the picture
+      if (!gl_FrontFacing) col = mix(vec3(0.96), col, 0.1);
+      col *= 1.0 + 0.14 * (dot(n, normalize(vec3(0.0, 0.55, 0.83))) - 0.83); // a flat card is untouched; folds and turns shade softly
       vec2 hsz = uSize * 0.5;
       vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
       float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
@@ -3296,37 +3291,39 @@ async function initAboutSphere() {
 
   const canvas = document.createElement("canvas");
   canvas.setAttribute("aria-hidden", "true");
-  canvas.style.cssText = "position:absolute;pointer-events:none;display:block";
+  canvas.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:2;display:block;visibility:hidden";
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
   } catch (e) {
-    console.warn("About sphere: no WebGL", e);
+    console.warn("About cards: no WebGL", e);
     return;
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(LENS, 1, 10, 20000);
-
-  // the crop of the sheets is the tiles' own aspect ratio, set in Webflow on the image containers
-  const readRatio = () => {
-    for (const t of tileEls) {
-      const r = t.getBoundingClientRect();
-      if (r.width > 20 && r.height > 20) return r.width / r.height;
-    }
-    return 4 / 3;
+  document.body.appendChild(canvas);
+  let CW = 1;
+  let CH = 1;
+  const resize = () => {
+    CW = Math.max(1, canvas.clientWidth);
+    CH = Math.max(1, canvas.clientHeight);
+    renderer.setSize(CW, CH, false);
+    camera.aspect = CW / CH;
+    const dist = CH / 2 / Math.tan((LENS * Math.PI) / 360); // the plane z = 0 is drawn 1:1 in CSS pixels
+    camera.position.set(0, 0, dist);
+    camera.far = dist * 6;
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
   };
-  const ratio = readRatio();
+  resize();
 
-  const galleryWasPositioned = getComputedStyle(gallery).position !== "static";
-  if (!galleryWasPositioned) gallery.style.position = "relative";
-  gallery.appendChild(canvas);
-
-  // ---------------- media of each tile ----------------
+  // ---------------- media ----------------
   const loader = new THREE.TextureLoader();
   loader.setCrossOrigin("anonymous");
   const media = new Map(); // tile element -> { tex, aspect, ready, player }
+  let active = false;
   const pickVideoUrl = (video) => {
     const direct = video.currentSrc || video.getAttribute("src");
     if (direct) return direct;
@@ -3396,168 +3393,146 @@ async function initAboutSphere() {
     return m;
   };
 
-  // ---------------- the sphere ----------------
-  let meshes = [];
-  let lastKey = "";
-  let stepRad = 1;
-  let active = true;
-  let galleryH = 0;
-
-  const clearMeshes = () => {
-    meshes.forEach((o) => {
-      scene.remove(o.mesh);
-      o.mesh.geometry.dispose();
-      o.mesh.material.dispose();
+  // ---------------- the cards ----------------
+  const radiusPx = (tile) => parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 4;
+  const cards = tileEls.map((el) => {
+    const m = mediaFor(el);
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      side: THREE.DoubleSide,
+      transparent: true,
+      uniforms: {
+        uTex: { value: null },
+        uSize: { value: new THREE.Vector2(100, 100) },
+        uImg: { value: 1 },
+        uRadius: { value: 4 },
+        uReady: { value: 0 },
+        uPar: { value: new THREE.Vector2(1.12, 0) },
+        uDir: { value: new THREE.Vector2(0.55, -0.83).normalize() },
+        uBend: { value: 0 },
+      },
     });
-    meshes = [];
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(100, 100, 40, 40), mat);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    scene.add(mesh);
+    return { el, m, mat, mesh, w: 0, h: 0, p: -1 };
+  });
+
+  const ease3 = (t) => 1 - Math.pow(1 - t, 3);
+  const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+  let hidden = false;
+  const setOriginalsHidden = (hide) => {
+    if (hidden === hide) return;
+    hidden = hide;
+    tileEls.forEach((t) => {
+      if (hide) {
+        t.dataset.cardsBg = t.style.background || "";
+        t.style.background = "transparent";
+      } else {
+        t.style.background = t.dataset.cardsBg || "";
+        delete t.dataset.cardsBg;
+      }
+      t.querySelectorAll(".image-parallax").forEach((el) => (el.style.visibility = hide ? "hidden" : ""));
+    });
   };
 
-  const radiusPx = () => {
-    const probe = document.createElement("div");
-    probe.style.cssText = "position:absolute;visibility:hidden;width:var(--corner-radius--small, 0.25rem)";
-    document.body.appendChild(probe);
-    const px = probe.getBoundingClientRect().width || 4;
-    probe.remove();
-    return px;
-  };
-
-  const layout = () => {
-    const Wg = gallery.getBoundingClientRect().width;
-    if (Wg < 2) return false;
-    const phone = window.matchMedia("(max-width: 767px)").matches;
-    const key = Math.round(Wg) + "|" + phone;
-    if (key === lastKey) return true;
-    lastKey = key;
-
-    const n = tileEls.length;
-    const M = n * SPHERE_REPEATS;
-    stepRad = (Math.PI * 2) / M;
-    // sizes: wide screens end the outer sheets at the gallery's edges, phones give the front sheet most of the width
-    let R, w;
-    if (phone) {
-      w = Wg * PHONE_FRONT;
-      R = w / (stepRad * FILL);
-    } else {
-      const a = Math.min(Math.PI * 0.47, stepRad * (1 + FILL / 2)); // angle of the outer edge of the neighbouring sheets
-      R = Wg / 2 / Math.sin(a);
-      w = R * stepRad * FILL;
+  const startedAt = performance.now();
+  let started = false;
+  let wasActive = false;
+  const tick = (time, deltaMs) => {
+    if (!gallery.isConnected) {
+      if (aboutCards) { aboutCards.destroy(); aboutCards = null; }
+      return;
     }
-    const h = w / ratio;
-    const Rc = R * OVAL;
-    galleryH = Math.round(h);
-    gallery.style.height = galleryH + "px";
-
-    // canvas: the gallery plus a margin, centred on it
-    const W = Wg + 2 * PAD_X;
-    const H = galleryH + 2 * PAD_Y;
-    canvas.style.left = -PAD_X + "px";
-    canvas.style.top = -PAD_Y + "px";
-    canvas.style.width = W + "px";
-    canvas.style.height = H + "px";
-    renderer.setSize(W, H, false);
-    camera.aspect = W / H;
-    const dist = H / 2 / Math.tan((LENS * Math.PI) / 360);
-    camera.position.set(0, 0, dist);
-    camera.far = dist * 6;
-    camera.lookAt(0, 0, 0);
-    camera.updateProjectionMatrix();
-
-    clearMeshes();
-    const radius = radiusPx();
-    for (let j = 0; j < M; j++) {
-      const tile = tileEls[j % n];
-      const m = mediaFor(tile);
-      const geo = new THREE.PlaneGeometry(w, h, 56, 56);
-      const mat = new THREE.ShaderMaterial({
-        vertexShader: VERT,
-        fragmentShader: FRAG,
-        side: THREE.DoubleSide,
-        transparent: true,
-        uniforms: {
-          uTex: { value: m.tex },
-          uSize: { value: new THREE.Vector2(w, h) },
-          uImg: { value: m.aspect || 1 },
-          uRadius: { value: radius },
-          uReady: { value: m.ready ? 1 : 0 },
-          uDir: { value: new THREE.Vector2(0.707, -0.707) },
-          uTheta: { value: 0 },
-          uR: { value: R },
-          uRc: { value: Rc },
-          uFold: { value: FOLD_FRONT },
-        },
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      scene.add(mesh);
-      // slot j sits (j - middle) steps from the middle of the group of tiles
-      meshes.push({ mesh, mat, m, base: (j - (n - 1) / 2) * stepRad });
+    if (!active) {
+      if (wasActive) {
+        wasActive = false;
+        canvas.style.visibility = "hidden";
+      }
+      return;
     }
-    return true;
-  };
-
-  const syncMedia = () => {
-    meshes.forEach((o) => {
-      if (o.m.ready && o.mat.uniforms.uReady.value < 0.5) {
-        o.mat.uniforms.uTex.value = o.m.tex;
-        o.mat.uniforms.uImg.value = o.m.aspect;
-        o.mat.uniforms.uReady.value = 1;
+    // nothing takes over from the flat tiles until every picture has arrived (or a few seconds have passed)
+    cards.forEach((c) => {
+      if (c.m.ready && c.mat.uniforms.uReady.value < 0.5) {
+        c.mat.uniforms.uTex.value = c.m.tex;
+        c.mat.uniforms.uImg.value = c.m.aspect;
+        c.mat.uniforms.uReady.value = 1;
       }
     });
-  };
-
-  // the original tiles only feed the sphere: they are not shown while it runs (the sphere sets the gallery's height)
-  const savedDisplay = tileEls.map((t) => t.style.display);
-  const setOriginalsHidden = (hide) => tileEls.forEach((t, i) => (t.style.display = hide ? "none" : savedDisplay[i]));
-
-  // ---------------- motion ----------------
-  let rot = 0;
-  const intro = { v: ENTER };
-  let introStarted = false;
-  const startedAt = performance.now();
-  let lastScroll = window.scrollY;
-  let boost = 0;
-  const tick = (time, deltaMs) => {
-    if (!layoutOk) return;
-    const dt = Math.min(0.05, (deltaMs || 16) / 1000);
-    const y = window.scrollY;
-    const v = dt > 0 ? (y - lastScroll) / dt : 0;
-    lastScroll = y;
-    boost += (Math.max(-3000, Math.min(3000, v)) * SCROLL_BOOST - boost) * Math.min(1, dt * 6);
-    if (!active) return;
-    syncMedia();
-    // nothing is drawn until every picture of the sphere has arrived (or a few seconds passed), so there is never an empty frame
-    const allReady = meshes.length && meshes.every((o) => o.m.ready);
-    if (!allReady && performance.now() - startedAt < 6000) return;
-    if (!introStarted) {
-      introStarted = true;
-      gsap.to(intro, { v: 0, duration: 1.8, ease: "power3.out" });
+    if (!started) {
+      if (!cards.every((c) => c.m.ready) && performance.now() - startedAt < 6000) return;
+      started = true;
+      setOriginalsHidden(true);
     }
-    rot += (stepRad / SPEED_SECONDS + boost) * dt;
-    meshes.forEach((o) => {
-      let theta = o.base - rot + intro.v;
-      // keep the angle in -PI..PI so the facing value below is simple
-      theta = ((((theta + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
-      o.mat.uniforms.uTheta.value = theta;
-      const facing = Math.pow(Math.max(0, Math.cos(theta)), 2);
-      o.mat.uniforms.uFold.value = FOLD_SIDE + (FOLD_FRONT - FOLD_SIDE) * facing;
-      o.mesh.renderOrder = Math.cos(theta) * 1000;
+    if (!wasActive) {
+      wasActive = true;
+      canvas.style.visibility = "visible";
+    }
+    const dt = Math.min(0.05, (deltaMs || 16) / 1000);
+    const k = 1 - Math.exp(-dt * SMOOTH);
+    const vh = window.innerHeight;
+    const rects = cards.map((c) => c.el.getBoundingClientRect());
+    if (rects.some((r) => r.width < 2)) return;
+    const gr = gallery.getBoundingClientRect();
+    const spreadX = Math.max(...rects.map((r) => r.left)) - Math.min(...rects.map((r) => r.left));
+    const spreadY = Math.max(...rects.map((r) => r.top)) - Math.min(...rects.map((r) => r.top));
+    const stacked = spreadY > spreadX;
+    // visual order: left to right on wide screens, top to bottom when stacked
+    const order = cards.map((c, i) => i).sort((a, b) => (stacked ? rects[a].top - rects[b].top : rects[a].left - rects[b].left));
+    const n = cards.length;
+    const wideP = clamp01((vh * WIDE_START - gr.top) / (vh * (WIDE_START - WIDE_END)));
+    order.forEach((ci, rank) => {
+      const c = cards[ci];
+      const r = rects[ci];
+      let target;
+      let from; // -1: arrives from the left, 1: from the right
+      if (stacked) {
+        target = clamp01((vh * STACK_START - r.top) / (vh * (STACK_START - STACK_END)));
+        from = rank % 2 === 0 ? -1 : 1;
+      } else {
+        target = clamp01((wideP - rank * WIDE_STAGGER) / (1 - (n - 1) * WIDE_STAGGER));
+        from = -1;
+      }
+      c.p = c.p < 0 ? target : c.p + (target - c.p) * k;
+      const p = c.p;
+      const w = Math.round(r.width);
+      const h = Math.round(r.height);
+      if (Math.abs(w - c.w) > 1 || Math.abs(h - c.h) > 1) {
+        c.w = w;
+        c.h = h;
+        c.mesh.geometry.dispose();
+        c.mesh.geometry = new THREE.PlaneGeometry(w, h, 40, 40);
+        c.mat.uniforms.uSize.value.set(w, h);
+        c.mat.uniforms.uRadius.value = radiusPx(c.el);
+      }
+      const cx = r.left + r.width / 2 - CW / 2;
+      const cy = CH / 2 - (r.top + r.height / 2);
+      const e = ease3(p);
+      const q = clamp01(p / SETTLE);
+      const eq = 1 - Math.pow(1 - q, 2.2);
+      // where it starts: just outside the screen on its side
+      const startX = from < 0 ? -(CW / 2 + w * 0.8) : CW / 2 + w * 0.8;
+      c.mesh.position.set(cx + (startX - cx) * (1 - e), cy - RISE * h * (1 - e), 0);
+      c.mesh.rotation.set(0, -from * TWIRL * (1 - eq), -from * ROLL * (1 - ease3(q)) * -1);
+      c.mat.uniforms.uBend.value = FOLD_START * Math.pow(1 - clamp01(p / 0.94), 1.5);
+      c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
+      // the picture drifts a little with the page, like the parallax of the flat tiles
+      const par = clamp01((vh - r.top) / (vh + r.height));
+      const Z = 1.12;
+      c.mat.uniforms.uPar.value.set(Z, -(par - 0.5) * (1 - 1 / Z));
+      c.mesh.renderOrder = rank;
+      c.mesh.visible = p > 0.001 || Math.abs(startX - cx) < CW;
+      if (p <= 0.001) c.mesh.visible = false;
     });
     renderer.render(scene, camera);
   };
-  let layoutOk = false;
-  const relayout = () => {
-    layoutOk = layout();
-  };
-  setOriginalsHidden(true);
-  relayout();
 
   // ---------------- lifecycle ----------------
-  let rt = 0;
-  const ro = new ResizeObserver(() => {
-    clearTimeout(rt);
-    rt = setTimeout(relayout, 120);
-  });
-  ro.observe(gallery);
+  const onResize = () => resize();
+  window.addEventListener("resize", onResize);
   const io = new IntersectionObserver(
     (entries) => {
       active = entries.some((e) => e.isIntersecting);
@@ -3567,21 +3542,22 @@ async function initAboutSphere() {
         else m.player.pause();
       });
     },
-    { rootMargin: "120px 0px" }
+    { rootMargin: "25% 0px" }
   );
   io.observe(gallery);
   gsap.ticker.add(tick);
 
-  aboutSphere = {
+  aboutCards = {
     destroy() {
       gsap.ticker.remove(tick);
-      gsap.killTweensOf(intro);
-      ro.disconnect();
+      window.removeEventListener("resize", onResize);
       io.disconnect();
-      clearTimeout(rt);
       setOriginalsHidden(false);
-      gallery.style.height = "";
-      clearMeshes();
+      cards.forEach((c) => {
+        scene.remove(c.mesh);
+        c.mesh.geometry.dispose();
+        c.mat.dispose();
+      });
       media.forEach((m) => {
         if (m.player) {
           m.player.pause();
@@ -3593,7 +3569,6 @@ async function initAboutSphere() {
       });
       renderer.dispose();
       canvas.remove();
-      if (!galleryWasPositioned) gallery.style.position = "";
     },
   };
 }
