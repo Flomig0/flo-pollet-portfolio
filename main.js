@@ -3212,7 +3212,7 @@ async function initAboutCards() {
   // ---------------- SETTINGS ----------------
   const WIDE_START = 0.92; // wide screens: the first card starts when the gallery's top is this far down the screen (1 = bottom edge)...
   const WIDE_END = 0.22; // ...and the last has landed when it reaches this height
-  const WIDE_STAGGER = 0.2; // share of that scroll distance each card waits after the one before it
+  const WIDE_DELAY = 0.3; // wide screens: the outer two cards start this share of the scroll distance after the middle one, and all three land together
   const STACK_START = 0.97; // stacked: each card starts when its own top is this far down the screen...
   const STACK_END = 0.45; // ...and has landed when its top reaches this height
   const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
@@ -3485,16 +3485,21 @@ async function initAboutCards() {
     const order = cards.map((c, i) => i).sort((a, b) => (stacked ? rects[a].top - rects[b].top : rects[a].left - rects[b].left));
     const n = cards.length;
     const wideP = clamp01((vh * WIDE_START - gr.top) / (vh * (WIDE_START - WIDE_END)));
+    const hasMid = n === 3;
+    let midE = 1; // eased progress of the middle card, which drives the outer cards' gap when stacked
     order.forEach((ci, rank) => {
+      const isOuter = hasMid && rank !== 1;
       const c = cards[ci];
       const r = rects[ci];
       let target;
       let from; // -1: arrives from the left, 1: from the right
       if (stacked) {
-        target = clamp01((vh * STACK_START - r.top) / (vh * (STACK_START - STACK_END)));
-        from = rank % 2 === 0 ? -1 : 1;
+        // stacked: only the middle card flies in (alternating side kept for 2-card layouts); the outer ones stay put
+        target = isOuter ? 1 : clamp01((vh * STACK_START - r.top) / (vh * (STACK_START - STACK_END)));
+        from = hasMid ? -1 : rank % 2 === 0 ? -1 : 1;
       } else {
-        target = clamp01((wideP - rank * WIDE_STAGGER) / (1 - (n - 1) * WIDE_STAGGER));
+        // wide: the middle card leads, the outer two start later, everything lands at the same scroll position
+        target = isOuter ? clamp01((wideP - WIDE_DELAY) / (1 - WIDE_DELAY)) : wideP;
         from = -1;
       }
       c.p = c.p < 0 ? target : c.p + (target - c.p) * k;
@@ -3525,6 +3530,14 @@ async function initAboutCards() {
       const y1 = cy + up * (0.75 + BOW * 0.6);
       const mt = 1 - t;
       c.mesh.position.set(mt * mt * x0 + 2 * mt * t * x1 + t * t * cx, mt * mt * y0 + 2 * mt * t * y1 + t * t * cy, 0);
+      if (stacked && hasMid) {
+        if (rank === 1) midE = e;
+        if (isOuter) {
+          c.mesh.position.set(cx, cy, 0);
+          // the card at the bottom starts tucked up against the top one (no gap) and drops down as the middle card arrives
+          if (rank === 2) c.mesh.position.y += (rects[order[2]].top - rects[order[0]].bottom) * (1 - midE);
+        }
+      }
       c.mesh.rotation.set(0, -from * TWIRL * (1 - eq), from * ROLL * (1 - ease3(q)));
       c.mat.uniforms.uBend.value = FOLD_START * Math.pow(1 - clamp01(p / 0.94), 1.5);
       c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
@@ -3532,9 +3545,8 @@ async function initAboutCards() {
       const par = clamp01((vh - r.top) / (vh + r.height));
       const Z = 1.12;
       c.mat.uniforms.uPar.value.set(Z, -(par - 0.5) * (1 - 1 / Z));
-      c.mesh.renderOrder = rank;
-      c.mesh.visible = p > 0.001 || Math.abs(startX - cx) < CW;
-      if (p <= 0.001) c.mesh.visible = false;
+      c.mesh.renderOrder = isOuter ? 2 : 0;
+      c.mesh.visible = p > 0.001;
     });
     renderer.render(scene, camera);
   };
