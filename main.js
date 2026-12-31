@@ -3577,6 +3577,29 @@ function initFooterWordmark() {
   footerMarkIO.observe(el);
 }
 
+// Footer page links: on hover the letters of the label rise out of a mask, same recipe as the menu labels
+function initFooterLinks() {
+  if (!window.SplitText || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const canHover = window.matchMedia("(hover: hover)");
+  gsap.utils.toArray("section.footer .footer-link").forEach((a) => {
+    if (a.hasAttribute("data-fl-ready")) return;
+    a.setAttribute("data-fl-ready", "");
+    const t = a.querySelector(".label");
+    if (!t) return;
+    let sp = null;
+    let tl = null;
+    const clear = () => { if (tl) tl.kill(); if (sp) sp.revert(); sp = tl = null; };
+    const play = () => {
+      if (tl && tl.isActive()) return; // already rising: let it finish instead of restarting
+      clear();
+      sp = SplitText.create(t, { type: "chars", mask: "chars", charsClass: "fl-char", maskClass: "fl-char-mask" });
+      tl = gsap.fromTo(sp.chars, { yPercent: 110 }, { yPercent: 0, duration: 0.6, ease: "power4.out", stagger: 0.035, onComplete: clear });
+    };
+    a.addEventListener("mouseenter", () => { if (canHover.matches) play(); });
+    a.addEventListener("focus", () => { if (a.matches(":focus-visible")) play(); });
+  });
+}
+
 function initAll() {
   [
     initCaseStudyIntro,
@@ -3598,6 +3621,7 @@ function initAll() {
     initAboutCards,
     initFooterContacts,
     initFooterWordmark,
+    initFooterLinks,
   ].forEach((fn) => {
     try {
       const result = fn();
