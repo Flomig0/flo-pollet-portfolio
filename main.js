@@ -3487,6 +3487,45 @@ function initProjectsGrid() {
 // =====================================================
 // Footer: the contact options rise out of a mask when the footer comes into view (same move as the menu's contact options)
 // =====================================================
+// Case study header: takes the project's accent colour (CMS field "Accent Colour", bound to the header section's background in the Designer)
+// and eases to white as you scroll. On dark colours the type is white and eases back to its normal colour on the way.
+let caseAccentCtx = null;
+const CASE_ACCENT_FALLBACK = { valentino: "#B3202D", airbnb: "#FF5A5F", diesel: "#E8D44D", "c-herrera": "#F0C9D0" }; // only used until the CMS colour is bound in the Designer
+function initCaseAccent() {
+  if (caseAccentCtx) { caseAccentCtx.revert(); caseAccentCtx = null; }
+  const header = document.querySelector("section.case-study-header");
+  if (!header) return;
+  const parse = (c) => { const m = (c || "").match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(",").map((v) => parseFloat(v)); return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 }; };
+  let col = parse(getComputedStyle(header).backgroundColor);
+  if (!col || col.a === 0) {
+    const slug = location.pathname.replace(/\/+$/, "").split("/").pop();
+    const hex = CASE_ACCENT_FALLBACK[slug];
+    if (!hex) return;
+    header.style.backgroundColor = hex;
+    col = parse(getComputedStyle(header).backgroundColor);
+  }
+  const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  const lum = 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b);
+  const dark = lum < 0.28;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const from = header.style.backgroundColor || getComputedStyle(header).backgroundColor;
+  const title = header.querySelector("[data-case-title]");
+  const details = header.querySelector(".case-study-project-details_wrapper");
+  const labels = gsap.utils.toArray(header.querySelectorAll(".case-study-project-details_wrapper .Label"));
+  const inkEls = [title, details].filter(Boolean);
+  caseAccentCtx = gsap.context(() => {
+    const tl = gsap.timeline({
+      defaults: { ease: "power2.out" },
+      scrollTrigger: { trigger: header, start: "top top", end: () => "+=" + Math.round(window.innerHeight * 0.75), scrub: 0.5 },
+    });
+    tl.fromTo(header, { backgroundColor: from }, { backgroundColor: "rgb(255, 255, 255)", clearProps: "backgroundColor" }, 0);
+    if (dark && !reduced) {
+      inkEls.forEach((el) => { const to = getComputedStyle(el).color; tl.fromTo(el, { color: "#fdfeff" }, { color: to, clearProps: "color" }, 0); });
+      labels.forEach((el) => { const to = getComputedStyle(el).color; tl.fromTo(el, { color: "rgba(253,254,255,0.75)" }, { color: to, clearProps: "color" }, 0); });
+    }
+  });
+}
+
 let footerIO = null;
 let footerCtx = null;
 function initFooterContacts() {
@@ -3598,6 +3637,7 @@ function initAll() {
     initAboutCards,
     initFooterContacts,
     initFooterWordmark,
+    initCaseAccent,
   ].forEach((fn) => {
     try {
       const result = fn();
