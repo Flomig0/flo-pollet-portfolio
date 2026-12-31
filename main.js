@@ -3543,14 +3543,13 @@ async function initAboutCards() {
       const e = ease3(p);
       const q = clamp01(p / SETTLE);
       const eq = 1 - Math.pow(1 - q, 2.2);
-      // an L-shaped path (a smooth cubic Bezier): it drops in from above the screen almost vertically, bends towards its place and
-      // finishes moving sideways into it
-      const dx = Math.min(CW * 0.3, w * 0.9);
-      const x0 = cx + from * dx;
-      const y0 = CH / 2 + cr.top + h * 0.75; // just above the top edge of the screen
-      const x1 = x0;
-      const y1 = y0 + (cy - y0) * 0.8;
-      const x2 = cx + from * dx * 0.5;
+      // a soft L-shaped path (a smooth cubic Bezier): it enters from just outside the left edge of the screen, above its place, first
+      // travelling mostly downwards, then easing round towards the right and gliding into position
+      const x0 = -CW / 2 - cr.left - w * 0.55;
+      const y0 = cy + Math.min(h * 1.25, CH * 0.35);
+      const x1 = x0 + (cx - x0) * 0.1;
+      const y1 = y0 + (cy - y0) * 0.65;
+      const x2 = cx - w * 0.3;
       const y2 = cy;
       const t = e;
       const mt = 1 - t;
