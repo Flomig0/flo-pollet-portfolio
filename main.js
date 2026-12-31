@@ -3213,8 +3213,8 @@ async function initAboutCards() {
   const WIDE_START = 0.92; // wide screens: the first card starts when the gallery's top is this far down the screen (1 = bottom edge)...
   const WIDE_END = 0.22; // ...and the last has landed when it reaches this height
   const WIDE_DELAY = 0.3; // wide screens: the outer two cards start this share of the scroll distance after the middle one, and all three land together
-  const STACK_START = 0.97; // stacked: each card starts when its own top is this far down the screen...
-  const STACK_END = 0.45; // ...and has landed when its top reaches this height
+  const STACK_START = 0.72; // stacked: each card starts when its own top is this far down the screen...
+  const STACK_END = 0.16; // ...and has landed when its top reaches this height
   const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
   const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
@@ -3302,6 +3302,7 @@ async function initAboutCards() {
   }
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x000000, 0);
+  renderer.autoClear = false;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(LENS, 1, 10, 20000);
   document.body.appendChild(canvas);
@@ -3548,7 +3549,15 @@ async function initAboutCards() {
       c.mesh.renderOrder = isOuter ? 2 : 0;
       c.mesh.visible = p > 0.001;
     });
-    renderer.render(scene, camera);
+    // one card at a time with a fresh depth buffer, so cards never cut through each other (only their own folds use depth)
+    const drawn = cards.filter((c) => c.mesh.visible).sort((a, b) => a.mesh.renderOrder - b.mesh.renderOrder);
+    renderer.clear();
+    drawn.forEach((c) => {
+      cards.forEach((o) => { o.mesh.userData.v = o.mesh.visible; o.mesh.visible = o === c; });
+      renderer.clearDepth();
+      renderer.render(scene, camera);
+      cards.forEach((o) => { o.mesh.visible = o.mesh.userData.v; });
+    });
   };
 
   // ---------------- lifecycle ----------------
