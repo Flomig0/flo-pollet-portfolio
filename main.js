@@ -3209,10 +3209,11 @@ async function initAboutSphere() {
 
   // ---------------- SETTINGS ----------------
   const SPEED_SECONDS = 7; // seconds one sheet takes to move on to the next sheet's place
-  const FOLD_FRONT = 0.5; // corner fold of the sheet facing the camera (0 flat, 1 fully turned over)
-  const FOLD_SIDE = 0.2; // and of a sheet far round the sphere
+  const FOLD_FRONT = 0.38; // corner fold of the sheet facing the camera (0 flat, 1 fully turned over)
+  const FOLD_SIDE = 0.15; // and of a sheet far round the sphere
   const SPHERE_REPEATS = 3; // each picture appears this many times around the sphere, so three are always in view
-  const CROSS_CURVE = { x: 1.6, y: 2.5 }; // curvature across the turning direction, in sphere radii (bigger = flatter)
+  const CROSS_CURVE = { x: 2.2, y: 3 };
+  const RADIUS_SCALE = 1.12; // above 1 the sheets spread a little wider than the tiles' own spacing, with thin gaps between them // curvature across the turning direction, in sphere radii (bigger = flatter)
   const SCROLL_BOOST = 0.0006; // extra turn (radians) per pixel scrolled
   const PAD = 48; // px the canvas reaches past the gallery on every side
 
@@ -3278,7 +3279,7 @@ async function initAboutSphere() {
       vec3 col = texture2D(uTex, cover(vUv)).rgb;
       if (uReady < 0.5) col = vec3(0.82); // a picture that never arrived: plain grey paper, like the tile behind it
       // the back of the sheet is white paper with the faintest ghost of the picture
-      if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
+      if (!gl_FrontFacing) col = mix(vec3(0.97), col, 0.05);
       col *= 1.0 + 0.16 * (n.z - 1.0); // sheets turning away from the camera get a little darker, so the sphere reads
       vec2 hsz = uSize * 0.5;
       vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
@@ -3443,7 +3444,7 @@ async function initAboutSphere() {
     // the pitch between neighbouring tiles in the layout sets the sphere's radius: neighbours sit exactly one step apart on it
     const centre = (t) => (axisName === "x" ? t.r.left + t.r.width / 2 : t.r.top + t.r.height / 2);
     const pitch = Math.abs(centre(vis[n - 1]) - centre(vis[0])) / (n - 1);
-    const R = pitch / stepRad;
+    const R = (pitch / stepRad) * RADIUS_SCALE;
     const Rc = R * CROSS_CURVE[axisName];
     const radius = radiusPx(vis[0].el);
     for (let j = 0; j < M; j++) {
