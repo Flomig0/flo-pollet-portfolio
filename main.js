@@ -2149,15 +2149,7 @@ async function initLiquidGlassCarousel() {
 
       lensUniforms.uTime.value = performance.now() * 0.001;
       rippleClock.value = performance.now() * 0.001;
-      if (window.__glRipple) {
-        // same settings as .image-parallax elsewhere: the picture travels 9% of its height across the card's pass through the viewport, smoothed (~0.5s scrub)
-        const r = renderer.domElement.getBoundingClientRect();
-        const vh = window.innerHeight;
-        const p = Math.max(0, Math.min(1, (vh - r.top) / (vh + r.height)));
-        parSmooth += (p - parSmooth) * 0.12;
-        const Z = 1.1;
-        parU.value.set(Z, -(parSmooth - 0.5) * (1 - 1 / Z)); // picture travels up as the page scrolls, like .image-parallax
-      }
+      // no parallax inside the hero cards: the picture fills each card at its natural size (parU stays at zoom 1, no offset)
       {
         const v = window.__glRipple && window.__lenis ? window.__lenis.velocity || 0 : 0;
         const tgt = Math.max(-1, Math.min(1, v / 11));
