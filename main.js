@@ -3520,8 +3520,8 @@ function initCaseAccent() {
     });
     tl.fromTo(header, { backgroundColor: from }, { backgroundColor: "rgb(255, 255, 255)", clearProps: "backgroundColor" }, 0);
     if (dark && !reduced) {
-      inkEls.forEach((el) => { const to = getComputedStyle(el).color; tl.fromTo(el, { color: "#fdfeff" }, { color: to, clearProps: "color", duration: 0.45 }, 0); });
-      labels.forEach((el) => { const to = getComputedStyle(el).color; tl.fromTo(el, { color: "rgba(253,254,255,0.75)" }, { color: to, clearProps: "color", duration: 0.45 }, 0); });
+      inkEls.forEach((el) => { const to = getComputedStyle(el).color; tl.fromTo(el, { color: "#fdfeff" }, { color: to, clearProps: "color" }, 0); });
+      labels.forEach((el) => { const to = getComputedStyle(el).color; tl.fromTo(el, { color: "rgba(253,254,255,0.75)" }, { color: to, clearProps: "color" }, 0); });
     }
   });
 }
