@@ -3163,6 +3163,7 @@ function initAll() {
     initShowreel,
     initBrandReveal,
     initMockupGrid,
+    initAboutSphere,
   ].forEach((fn) => {
     try {
       const result = fn();
@@ -3180,4 +3181,416 @@ if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", initAll);
 } else {
   initAll();
+}
+
+
+// =====================================================
+// About page: the gallery tiles on an invisible sphere
+// =====================================================
+// The three tiles (two videos and a portrait; two tiles on phones) are drawn in WebGL as sheets of paper wrapped around an invisible
+// sphere that turns by itself. The sheet facing the camera always has its corner folded up; further round the sphere the sheets
+// follow the curve (so they narrow and lean away), and a sheet seen from behind shows a white back. Wide screens turn the sphere
+// sideways, a stacked layout (phones) turns it vertically. The original tiles stay in the layout (invisible) so sizes, breakpoints
+// and spacing keep coming from Webflow.
+let aboutSphere = null;
+
+async function initAboutSphere() {
+  if (aboutSphere) {
+    aboutSphere.destroy();
+    aboutSphere = null;
+  }
+  const gallery = document.querySelector(".about-gallery_container-gallery");
+  if (!gallery || reducedMotion) return;
+  const tileEls = Array.from(gallery.querySelectorAll(".about-gallery_container-image"));
+  if (tileEls.length < 2) return;
+
+  const THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
+  if (!gallery.isConnected) return;
+
+  // ---------------- SETTINGS ----------------
+  const SPEED_SECONDS = 7; // seconds one sheet takes to move on to the next sheet's place
+  const FOLD_FRONT = 0.5; // corner fold of the sheet facing the camera (0 flat, 1 fully turned over)
+  const FOLD_SIDE = 0.2; // and of a sheet far round the sphere
+  const SPHERE_REPEATS = 3; // each picture appears this many times around the sphere, so three are always in view
+  const CROSS_CURVE = { x: 1.6, y: 2.5 }; // curvature across the turning direction, in sphere radii (bigger = flatter)
+  const SCROLL_BOOST = 0.0006; // extra turn (radians) per pixel scrolled
+  const PAD = 48; // px the canvas reaches past the gallery on every side
+
+  const VERT = `
+    uniform vec2 uSize, uDir, uAx;
+    uniform float uTheta, uR, uRc, uFold;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec2 curl(float v, float S, float amt) {
+      float b = clamp(amt, 0.0, 1.0);
+      float c = 0.55 * S * b;
+      float r = 0.175 * S;
+      float h = 0.5 * S - c;
+      if (v <= h) return vec2(v, 0.0);
+      float phi = (v - h) / r;
+      return vec2(h + r * sin(phi), r * (1.0 - cos(phi)));
+    }
+
+    vec3 deform(vec3 q) {
+      // 1. the corner fold, in the plane of the sheet
+      vec2 p = q.xy;
+      float S = abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y;
+      float v = dot(p, uDir);
+      vec2 cv = curl(v, S, uFold);
+      vec3 f = vec3(p + uDir * (cv.x - v), cv.y);
+      // 2. wrapped around the sphere: along the turning axis by angle, across it by a gentler curve
+      vec2 perp = vec2(-uAx.y, uAx.x);
+      float s = dot(f.xy, uAx);
+      float c = dot(f.xy, perp);
+      float phi = uTheta + s / uR;
+      float r = uR + f.z - c * c / (2.0 * uRc);
+      return vec3(uAx * (r * sin(phi)) + perp * c, r * cos(phi) - uR);
+    }
+
+    void main() {
+      vUv = uv;
+      float e = 0.004;
+      vec3 p0 = deform(position);
+      vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0));
+      vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0));
+      vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+    }
+  `;
+  const FRAG = `
+    uniform sampler2D uTex;
+    uniform vec2 uSize;
+    uniform float uImg, uRadius, uReady;
+    varying vec2 vUv;
+    varying vec3 vNormalV;
+
+    vec2 cover(vec2 uv) {
+      float ca = uSize.x / uSize.y;
+      if (uImg > ca) uv.x = (uv.x - 0.5) * (ca / uImg) + 0.5;
+      else uv.y = (uv.y - 0.5) * (uImg / ca) + 0.5;
+      return uv;
+    }
+
+    void main() {
+      vec3 n = normalize(vNormalV);
+      if (!gl_FrontFacing) n = -n;
+      vec3 col = texture2D(uTex, cover(vUv)).rgb;
+      if (uReady < 0.5) col = vec3(0.82); // a picture that never arrived: plain grey paper, like the tile behind it
+      // the back of the sheet is white paper with the faintest ghost of the picture
+      if (!gl_FrontFacing) col = mix(vec3(0.95), col, 0.15);
+      col *= 1.0 + 0.16 * (n.z - 1.0); // sheets turning away from the camera get a little darker, so the sphere reads
+      vec2 hsz = uSize * 0.5;
+      vec2 q = abs((vUv - 0.5) * uSize) - (hsz - uRadius);
+      float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+      float mask = 1.0 - smoothstep(-0.75, 0.75, d);
+      gl_FragColor = vec4(col, mask);
+      #include <colorspace_fragment>
+    }
+  `;
+
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.cssText = "position:absolute;pointer-events:none;display:block";
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
+  } catch (e) {
+    console.warn("About sphere: no WebGL", e);
+    return;
+  }
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  const scene = new THREE.Scene();
+  const FOV = 30;
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 10, 20000);
+
+  const galleryWasPositioned = getComputedStyle(gallery).position !== "static";
+  if (!galleryWasPositioned) gallery.style.position = "relative";
+  gallery.appendChild(canvas);
+
+  // ---------------- media of each tile ----------------
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin("anonymous");
+  const media = new Map(); // tile element -> { tex, aspect, ready, player }
+  const pickVideoUrl = (video) => {
+    const direct = video.currentSrc || video.getAttribute("src");
+    if (direct) return direct;
+    const list = Array.from(video.querySelectorAll("source[src]"));
+    const playable = list.find((s) => !s.type || video.canPlayType(s.type));
+    return playable ? playable.src : (list[0] && list[0].src) || "";
+  };
+  const loadImage = (m, url, n = 0) => {
+    const base = url.replace(/([?&])cors=\d+/, "");
+    loader.load(
+      n ? base + (base.includes("?") ? "&" : "?") + "cors=" + n : base,
+      (tex) => {
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+        m.tex = tex;
+        m.aspect = tex.image.width / tex.image.height;
+        m.ready = true;
+        bump();
+      },
+      undefined,
+      () => {
+        if (n < 4) setTimeout(() => loadImage(m, base, n + 1), 500 * (n + 1));
+      }
+    );
+  };
+  const mediaFor = (tile) => {
+    let m = media.get(tile);
+    if (m) return m;
+    m = { tex: null, aspect: 1, ready: false, player: null };
+    media.set(tile, m);
+    const video = tile.querySelector("video");
+    const img = tile.querySelector("img");
+    if (video) {
+      const url = pickVideoUrl(video);
+      if (url) {
+        const v = document.createElement("video");
+        v.crossOrigin = "anonymous";
+        v.muted = true;
+        v.loop = true;
+        v.playsInline = true;
+        v.setAttribute("playsinline", "");
+        v.preload = "auto";
+        v.src = url;
+        v.style.cssText = "position:absolute;width:1px;height:1px;opacity:0;pointer-events:none";
+        gallery.appendChild(v);
+        m.player = v;
+        try { video.pause(); } catch {}
+        v.addEventListener("loadeddata", () => {
+          if (!v.videoWidth) return;
+          const tex = new THREE.VideoTexture(v);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.generateMipmaps = false;
+          m.tex = tex;
+          m.aspect = v.videoWidth / v.videoHeight;
+          m.ready = true;
+          if (active) v.play().catch(() => {});
+          bump();
+        }, { once: true });
+        v.load();
+      }
+    } else if (img) {
+      const url = img.currentSrc || img.src;
+      if (url) loadImage(m, url);
+    }
+    return m;
+  };
+
+  // ---------------- the sphere ----------------
+  let meshes = [];
+  let lastKey = "";
+  let axisName = "x";
+  let stepRad = 1;
+  let ax = new THREE.Vector2(1, 0);
+  let hiddenOriginals = false;
+  let dirty = true;
+  let active = true;
+  const bump = () => (dirty = true);
+
+  const clearMeshes = () => {
+    meshes.forEach((o) => {
+      scene.remove(o.mesh);
+      o.mesh.geometry.dispose();
+      o.mesh.material.dispose();
+    });
+    meshes = [];
+  };
+
+  const radiusPx = (tile) => parseFloat(getComputedStyle(tile).borderTopLeftRadius) || 4;
+
+  const layout = () => {
+    const gr = gallery.getBoundingClientRect();
+    const vis = tileEls
+      .map((el) => ({ el, r: el.getBoundingClientRect() }))
+      .filter((t) => t.r.width > 2 && t.r.height > 2);
+    if (vis.length < 2 || gr.width < 2) return false;
+    const spreadX = Math.max(...vis.map((t) => t.r.left)) - Math.min(...vis.map((t) => t.r.left));
+    const spreadY = Math.max(...vis.map((t) => t.r.top)) - Math.min(...vis.map((t) => t.r.top));
+    axisName = spreadY > spreadX ? "y" : "x";
+    vis.sort((a, b) => (axisName === "x" ? a.r.left - b.r.left : a.r.top - b.r.top));
+    const key = [axisName, Math.round(gr.width), Math.round(gr.height), vis.map((t) => Math.round(t.r.width) + "x" + Math.round(t.r.height)).join(",")].join("|");
+    if (key === lastKey) return true;
+    lastKey = key;
+
+    // canvas: the gallery plus a margin, centred on it
+    const W = gr.width + 2 * PAD;
+    const H = gr.height + 2 * PAD;
+    canvas.style.left = -PAD + "px";
+    canvas.style.top = -PAD + "px";
+    canvas.style.width = W + "px";
+    canvas.style.height = H + "px";
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    const dist = H / 2 / Math.tan((FOV * Math.PI) / 360);
+    camera.position.set(0, 0, dist);
+    camera.far = dist * 6;
+    camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+
+    clearMeshes();
+    const n = vis.length;
+    const M = n * SPHERE_REPEATS;
+    stepRad = (Math.PI * 2) / M;
+    ax = axisName === "x" ? new THREE.Vector2(1, 0) : new THREE.Vector2(0, -1);
+    // the pitch between neighbouring tiles in the layout sets the sphere's radius: neighbours sit exactly one step apart on it
+    const centre = (t) => (axisName === "x" ? t.r.left + t.r.width / 2 : t.r.top + t.r.height / 2);
+    const pitch = Math.abs(centre(vis[n - 1]) - centre(vis[0])) / (n - 1);
+    const R = pitch / stepRad;
+    const Rc = R * CROSS_CURVE[axisName];
+    const radius = radiusPx(vis[0].el);
+    for (let j = 0; j < M; j++) {
+      const t = vis[j % n];
+      const m = mediaFor(t.el);
+      const w = t.r.width;
+      const h = t.r.height;
+      const geo = new THREE.PlaneGeometry(w, h, 56, 56);
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        side: THREE.DoubleSide,
+        transparent: true,
+        uniforms: {
+          uTex: { value: m.tex },
+          uSize: { value: new THREE.Vector2(w, h) },
+          uImg: { value: m.aspect || 1 },
+          uRadius: { value: radius },
+          uReady: { value: m.ready ? 1 : 0 },
+          uDir: { value: new THREE.Vector2(0.707, -0.707) },
+          uAx: { value: ax },
+          uTheta: { value: 0 },
+          uR: { value: R },
+          uRc: { value: Rc },
+          uFold: { value: FOLD_FRONT },
+        },
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      // slot j sits (j - middle) steps from the middle of the visible group
+      meshes.push({ mesh, mat, m, base: (j - (n - 1) / 2) * stepRad, tileIndex: j % n });
+    }
+    dirty = true;
+    return true;
+  };
+
+  const syncMedia = () => {
+    meshes.forEach((o) => {
+      if (o.m.ready && o.mat.uniforms.uReady.value < 0.5) {
+        o.mat.uniforms.uTex.value = o.m.tex;
+        o.mat.uniforms.uImg.value = o.m.aspect;
+        o.mat.uniforms.uReady.value = 1;
+        dirty = true;
+      }
+    });
+  };
+
+  // the originals keep their space but stop painting once the canvas has something to show
+  const hideOriginals = () => {
+    if (hiddenOriginals) return;
+    hiddenOriginals = true;
+    tileEls.forEach((t) => {
+      t.dataset.sphereBg = t.style.background || "";
+      t.style.background = "transparent";
+      t.querySelectorAll(".image-parallax").forEach((el) => (el.style.visibility = "hidden"));
+    });
+  };
+  const showOriginals = () => {
+    if (!hiddenOriginals) return;
+    hiddenOriginals = false;
+    tileEls.forEach((t) => {
+      t.style.background = t.dataset.sphereBg || "";
+      delete t.dataset.sphereBg;
+      t.querySelectorAll(".image-parallax").forEach((el) => (el.style.visibility = ""));
+    });
+  };
+
+  // ---------------- motion ----------------
+  let rot = 0;
+  const startedAt = performance.now();
+  let lastScroll = window.scrollY;
+  let boost = 0;
+  const tick = (time, deltaMs) => {
+    if (!layoutOk) return;
+    const dt = Math.min(0.05, (deltaMs || 16) / 1000);
+    const y = window.scrollY;
+    const v = dt > 0 ? (y - lastScroll) / dt : 0;
+    lastScroll = y;
+    boost += (Math.max(-3000, Math.min(3000, v)) * SCROLL_BOOST - boost) * Math.min(1, dt * 6);
+    if (!active) return;
+    syncMedia();
+    // the flat originals stay until every picture of the sphere has arrived (or a few seconds passed), so there is never an empty frame
+    const allReady = meshes.length && meshes.every((o) => o.m.ready);
+    if (!allReady && performance.now() - startedAt < 6000) return;
+    rot += (stepRad / SPEED_SECONDS + boost) * dt;
+    meshes.forEach((o) => {
+      let theta = o.base - rot;
+      // keep the angle in -PI..PI so the facing value below is simple
+      theta = ((((theta + Math.PI) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) - Math.PI;
+      o.mat.uniforms.uTheta.value = theta;
+      const facing = Math.pow(Math.max(0, Math.cos(theta)), 2);
+      o.mat.uniforms.uFold.value = FOLD_SIDE + (FOLD_FRONT - FOLD_SIDE) * facing;
+      o.mesh.renderOrder = Math.cos(theta) * 1000;
+    });
+    renderer.render(scene, camera);
+    dirty = false;
+    if (!hiddenOriginals) hideOriginals();
+  };
+  let layoutOk = false;
+  const relayout = () => {
+    layoutOk = layout();
+  };
+  relayout();
+
+  // ---------------- lifecycle ----------------
+  let rt = 0;
+  const ro = new ResizeObserver(() => {
+    clearTimeout(rt);
+    rt = setTimeout(relayout, 120);
+  });
+  ro.observe(gallery);
+  tileEls.forEach((t) => ro.observe(t));
+  const io = new IntersectionObserver(
+    (entries) => {
+      active = entries.some((e) => e.isIntersecting);
+      media.forEach((m) => {
+        if (!m.player) return;
+        if (active) m.player.play().catch(() => {});
+        else m.player.pause();
+      });
+    },
+    { rootMargin: "120px 0px" }
+  );
+  io.observe(gallery);
+  gsap.ticker.add(tick);
+
+  aboutSphere = {
+    destroy() {
+      gsap.ticker.remove(tick);
+      ro.disconnect();
+      io.disconnect();
+      clearTimeout(rt);
+      showOriginals();
+      clearMeshes();
+      media.forEach((m) => {
+        if (m.player) {
+          m.player.pause();
+          m.player.removeAttribute("src");
+          m.player.load();
+          m.player.remove();
+        }
+        if (m.tex) m.tex.dispose();
+      });
+      renderer.dispose();
+      canvas.remove();
+      if (!galleryWasPositioned) gallery.style.position = "";
+    },
+  };
 }
