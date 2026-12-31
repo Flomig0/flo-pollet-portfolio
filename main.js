@@ -3484,6 +3484,31 @@ function initProjectsGrid() {
   );
 }
 
+// =====================================================
+// Footer: the contact options rise out of a mask when the footer comes into view (same move as the menu's contact options)
+// =====================================================
+let footerCtx = null;
+function initFooterContacts() {
+  if (footerCtx) { footerCtx.revert(); footerCtx = null; }
+  const rows = gsap.utils.toArray("section.footer .menu_social");
+  if (!rows.length) return;
+  gsap.registerPlugin(ScrollTrigger);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced) { rows.forEach((r) => r.setAttribute("data-fc-ready", "")); return; }
+  footerCtx = gsap.context(() => {
+    gsap.set(rows, { clipPath: "inset(100% 0% 0% 0%)", y: 16 });
+    rows.forEach((r) => r.setAttribute("data-fc-ready", ""));
+    ScrollTrigger.create({
+      trigger: rows[0].closest(".menu_socials") || rows[0],
+      start: "top 92%",
+      once: true,
+      onEnter: () => {
+        gsap.to(rows, { clipPath: "inset(0% 0% 0% 0%)", y: 0, duration: 0.6, ease: "power4.out", stagger: 0.07, clearProps: "clipPath,y" });
+      },
+    });
+  });
+}
+
 function initAll() {
   [
     initCaseStudyIntro,
@@ -3503,6 +3528,7 @@ function initAll() {
     initMockupGrid,
     initProjectsGrid,
     initAboutCards,
+    initFooterContacts,
   ].forEach((fn) => {
     try {
       const result = fn();
