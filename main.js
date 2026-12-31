@@ -3171,11 +3171,34 @@ function initProjectsGrid() {
         gsap.set(el.querySelectorAll("img, video"), { scale: CFG.zoom, transformOrigin: "50% 100%" });
         el.setAttribute("data-pi-ready", ""); // from here the inline state hides it (the stylesheet's pre-hide steps aside)
       });
+      // the pictures near the top start downloading right away (lazy loading would wait until the cards are on screen, and the cards
+      // are masked, so they would open on an empty frame); the ones in the first screen also load first
+      items.forEach((el) => {
+        const top = el.getBoundingClientRect().top;
+        el.querySelectorAll("img").forEach((img) => {
+          if (top < innerHeight * 1.8) img.loading = "eager";
+          if (top < innerHeight) img.fetchPriority = "high";
+        });
+      });
+      // a card only opens once its pictures have arrived (never longer than MAX_WAIT), so it never reveals an empty frame
+      const MAX_WAIT = 1800;
+      const mediaReady = (el) =>
+        Promise.all(
+          Array.from(el.querySelectorAll("img")).map((img) =>
+            img.complete && img.naturalWidth
+              ? Promise.resolve()
+              : new Promise((res) => {
+                  img.addEventListener("load", res, { once: true });
+                  img.addEventListener("error", res, { once: true });
+                })
+          )
+        );
       ScrollTrigger.batch(items, {
         start: CFG.start,
         once: true,
         interval: 0.12,
-        onEnter: (batch) => {
+        onEnter: async (batch) => {
+          await Promise.race([Promise.all(batch.map(mediaReady)), new Promise((r) => setTimeout(r, MAX_WAIT))]);
           batch.sort((a, b) => {
             const ra = a.getBoundingClientRect();
             const rb = b.getBoundingClientRect();
