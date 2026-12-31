@@ -3103,8 +3103,10 @@ async function initCaseStudyIntro() {
   let metaTl = null;
   let flights = null; // the folded WebGL flights of the snapshot images (null until ready; a card that is not ready uses the plain mask reveal)
   let finished = false;
+  let flightsReady = null;
+  const introT0 = performance.now();
   if (snapImages.length && title && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    createSnapFlights(snapImages)
+    flightsReady = createSnapFlights(snapImages)
       .then((f) => { if (finished || !f) { if (f) f.destroy(); return; } flights = f; })
       .catch(() => {});
   }
@@ -3262,6 +3264,12 @@ async function initCaseStudyIntro() {
       }
     };
 
+    // give the folded flights up to 1.5s (counted from the start of the intro) to get ready; if they are not, every image uses the mask reveal
+    if (flightsReady) {
+      await Promise.race([flightsReady, new Promise((r) => setTimeout(r, Math.max(0, 1500 - (performance.now() - introT0))))]);
+    }
+    const use3D = !!flights;
+
     // the sequence
     const tl = gsap.timeline({ delay: cfg.startDelay, onComplete: finish, onUpdate: checkMeta });
 
@@ -3269,7 +3277,7 @@ async function initCaseStudyIntro() {
     snapImages.forEach((img, i) => {
       // decided at the moment each image is due: a ready card flies in, otherwise the plain mask reveal plays
       tl.call(() => {
-        if (flights && flights.has(i)) flights.start(i, cfg.snapFly, open);
+        if (use3D && flights.has(i)) flights.start(i, cfg.snapFly, open);
         else gsap.to(img, { clipPath: open, duration: cfg.snapReveal, ease: "expo.out" });
       }, null, i * cfg.snapStep);
     });
