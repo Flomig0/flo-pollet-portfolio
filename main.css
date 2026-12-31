@@ -709,6 +709,6 @@ section.footer .menu_social:not([data-fc-ready]) { clip-path: inset(100% 0% 0% 0
     order: 0; grid-column: 1 / span 7; grid-row: 1 / -1; align-self: end;
     position: sticky; bottom: 1.5rem; font-size: 14.3vw;
   }
-  section.footer .menu_socials { column-gap: 3rem; }
+  section.footer .menu_socials { column-gap: 1rem; } /* the three options fit on one line from about 1440px up */
   section.footer .menu_social:first-child { flex-basis: auto; }
 }
