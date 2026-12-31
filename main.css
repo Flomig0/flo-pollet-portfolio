@@ -679,7 +679,7 @@ section.footer .footer-wordmark[data-fm-ready] { display: flex; align-items: fle
 section.footer .fm__ch { display: block; overflow: hidden; padding: .14em .02em 0; margin: -.14em -.02em 0; }
 section.footer .fm__ch > span { display: block; will-change: transform; }
 section.footer .fm__o { display: flex; transform-origin: 50% 55%; }
-section.footer .fm__c { display: flex; width: 0; font-size: .55em; margin-left: -.22em; transform: translateY(-.02em); transform-origin: 30% 50%; white-space: nowrap; } /* the same superscript as the homepage mark */
+section.footer .fm__c { display: flex; width: 0; font-size: .55em; margin-left: -.22em; margin-right: .1em; transform: translateY(-.02em); transform-origin: 30% 50%; white-space: nowrap; } /* the same superscript as the homepage mark */
 section.footer .menu_socials { display: flex; flex-direction: row; flex-wrap: wrap; gap: 10px 1.5rem; margin: 0; }
 section.footer .menu_social:first-child { flex-basis: 100%; }
 section.footer .menu_social {

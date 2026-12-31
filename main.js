@@ -3557,7 +3557,7 @@ function initFooterWordmark() {
   const cGap = () => -0.22 * (parseFloat(getComputedStyle(cWrap).fontSize) || 0);
   footerMarkCtx = gsap.context(() => {
     gsap.set(rises, { yPercent: 115 });
-    gsap.set(cWrap, { autoAlpha: 0, scale: 0.3, marginLeft: 0 });
+    gsap.set(cWrap, { autoAlpha: 0, scale: 0.3, marginLeft: 0, marginRight: 0 });
   });
   const play = () => {
     if (footerMarkIO) { footerMarkIO.disconnect(); footerMarkIO = null; }
@@ -3567,7 +3567,7 @@ function initFooterWordmark() {
       const tl = gsap.timeline({ delay: 0.95 }); // the O turns into the © once the letters are up
       tl.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.3, ease: "expo.out" }, 0)
         .to(oWrap, { width: 0, duration: 0.4, ease: "expo.out" }, 0)
-        .to(cWrap, { width: "auto", marginLeft: cGap(), duration: 0.4, ease: "expo.out", clearProps: "marginLeft" }, 0)
+        .to(cWrap, { width: "auto", marginLeft: cGap(), marginRight: cGap() * -0.45, duration: 0.4, ease: "expo.out", clearProps: "marginLeft,marginRight" }, 0)
         .to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.35, ease: "expo.out" }, 0.06);
     });
   };
