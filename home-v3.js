@@ -1488,12 +1488,20 @@
       img.style.opacity = "0"; // stays in the layout (and as the fallback until the texture is there), the canvas shows the picture
       dirty = true;
     });
+    // progress is read from the photo's live position every frame, not from a ScrollTrigger measured once: the pinned bio above
+    // changes the page's layout after that measurement, which left the fold frozen
     const st = { p: 0 };
-    ScrollTrigger.create({
-      trigger: box,
-      start: "top 95%",
-      end: "top 10%",
-      onUpdate: (self) => gsap.to(st, { p: self.progress, duration: 0.35, ease: "power2.out", overwrite: true }),
+    let target = 0;
+    gsap.ticker.add(() => {
+      const vh = window.innerHeight;
+      const top = box.getBoundingClientRect().top;
+      const a = vh * 0.95;
+      const z = vh * 0.1;
+      const p = Math.max(0, Math.min(1, (a - top) / (a - z)));
+      if (p !== target) {
+        target = p;
+        gsap.to(st, { p, duration: 0.35, ease: "power2.out", overwrite: true });
+      }
     });
     gsap.ticker.add(() => {
       const b = 0.9 * Math.pow(st.p, 1.1);
