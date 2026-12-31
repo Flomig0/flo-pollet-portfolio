@@ -3219,6 +3219,7 @@ async function initAboutCards() {
   const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
   const FOLD_START = 0.85; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
+  const STACK_FOLD = 1.0; // the middle card's starting fold when stacked (a little deeper than on wide screens)
   const START_UP = 0.4; // the card starts this share of the screen height above its place, so it comes in diagonally
   const BOW = 0.45; // how much the path bows (0 = straight diagonal, higher = wider swoop)
   const SMOOTH = 9; // how quickly the cards follow the scroll (per second; higher = tighter)
@@ -3231,7 +3232,7 @@ async function initAboutCards() {
     varying vec3 vNormalV;
 
     vec2 curl(float v, float S, float amt) {
-      float b = clamp(amt, 0.0, 1.0);
+      float b = clamp(amt, 0.0, 1.2);
       float c = 0.55 * S * b;
       float r = 0.175 * S;
       float h = 0.5 * S - c;
@@ -3244,7 +3245,7 @@ async function initAboutCards() {
       vec2 p = q.xy;
       float S = abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y;
       float v = dot(p, uDir);
-      vec2 cv = curl(v, S, uBend * 1.1);
+      vec2 cv = curl(v, S, uBend * 1.15);
       return vec3(p + uDir * (cv.x - v), cv.y);
     }
 
@@ -3531,23 +3532,28 @@ async function initAboutCards() {
       const y1 = cy + up * (0.75 + BOW * 0.6);
       const mt = 1 - t;
       c.mesh.position.set(mt * mt * x0 + 2 * mt * t * x1 + t * t * cx, mt * mt * y0 + 2 * mt * t * y1 + t * t * cy, 0);
-      if (stacked && hasMid) {
-        if (rank === 1) midE = e;
-        if (isOuter) {
-          c.mesh.position.set(cx, cy, 0);
-          // the card at the bottom starts tucked up against the top one (no gap) and drops down as the middle card arrives
+      if (hasMid && rank === 1) midE = e;
+      if (isOuter) {
+        // the outer cards never fly: they sit in line, tucked together with no gap, and part as the middle card arrives
+        c.mesh.position.set(cx, cy, 0);
+        if (stacked) {
+          // stacked: the bottom card starts up against the top one and drops down
           if (rank === 2) c.mesh.position.y += (rects[order[2]].top - rects[order[0]].bottom) * (1 - midE);
+        } else {
+          // side by side: both close in on the centre and slide apart (later in the scroll than the middle card starts, landing together)
+          const gap = rects[order[2]].left - rects[order[0]].right;
+          c.mesh.position.x += (rank === 0 ? 1 : -1) * (gap / 2) * (1 - e);
         }
       }
-      c.mesh.rotation.set(0, -from * TWIRL * (1 - eq), from * ROLL * (1 - ease3(q)));
-      c.mat.uniforms.uBend.value = FOLD_START * Math.pow(1 - clamp01(p / 0.94), 1.5);
+      c.mesh.rotation.set(0, isOuter ? 0 : -from * TWIRL * (1 - eq), isOuter ? 0 : from * ROLL * (1 - ease3(q)));
+      c.mat.uniforms.uBend.value = isOuter ? 0 : (stacked ? STACK_FOLD : FOLD_START) * Math.pow(1 - clamp01(p / 0.94), 1.5);
       c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
       // the picture drifts a little with the page, like the parallax of the flat tiles
       const par = clamp01((vh - r.top) / (vh + r.height));
       const Z = 1.12;
       c.mat.uniforms.uPar.value.set(Z, -(par - 0.5) * (1 - 1 / Z));
-      c.mesh.renderOrder = isOuter ? 2 : 0;
-      c.mesh.visible = p > 0.001;
+      c.mesh.renderOrder = isOuter ? 0 : 3;
+      c.mesh.visible = isOuter || p > 0.001;
     });
     // one card at a time with a fresh depth buffer, so cards never cut through each other (only their own folds use depth)
     const drawn = cards.filter((c) => c.mesh.visible).sort((a, b) => a.mesh.renderOrder - b.mesh.renderOrder);
