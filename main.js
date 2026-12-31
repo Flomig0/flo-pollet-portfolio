@@ -889,7 +889,7 @@ async function initLiquidGlassCarousel() {
   // Autoplay (all breakpoints)
   const autoplay = true;
   const autoplaySpeed = 2; // px per frame at 60fps, higher is faster
-  const autoplayDelay = 2000; // ms without interaction before it starts drifting again
+  const autoplayDelay = 1500; // ms without interaction before it starts drifting again
   const autoplayPauseOnHover = false; // true = pause while the mouse is over the section
 
   // Oval size
@@ -2137,7 +2137,7 @@ async function initLiquidGlassCarousel() {
         applyGrowVars();
         if (introState.p >= 1) {
           introDone = true;
-          lastInput = now - 1000; // drifting starts one second sooner after the intro (idle delay minus 1s)
+          lastInput = now - (autoplayDelay - 500); // drifting starts 0.5s after the intro
           lensUniforms.uCenter.value.set(0.5, 0.5);
           lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H);
           lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H);
