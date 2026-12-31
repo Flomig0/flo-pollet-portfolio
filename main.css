@@ -707,7 +707,7 @@ section.footer .menu_social:not([data-fc-ready]) { clip-path: inset(100% 0% 0% 0
   /* FL'27 is set in vw and stays pinned to the bottom of the viewport while the footer scrolls past, inside the footer */
   section.footer .footer-wordmark {
     order: 0; grid-column: 1 / span 7; grid-row: 1 / -1; align-self: end;
-    position: sticky; bottom: 20px; font-size: 14.3vw;
+    position: sticky; bottom: 20px; font-size: 14.3vw; margin-left: -60px; /* breaks out of the 60px side padding: the ink sits about 12px from the edge, as in the design */
   }
   section.footer .menu_socials { column-gap: 1rem; } /* the three options fit on one line from about 1440px up */
   section.footer .menu_social:first-child { flex-basis: auto; }
