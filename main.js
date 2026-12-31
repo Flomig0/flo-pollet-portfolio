@@ -2137,6 +2137,7 @@ async function initLiquidGlassCarousel() {
         applyGrowVars();
         if (introState.p >= 1) {
           introDone = true;
+          lastInput = now - 1000; // drifting starts one second sooner after the intro (idle delay minus 1s)
           lensUniforms.uCenter.value.set(0.5, 0.5);
           lensUniforms.uSizeX.value = (narrow ? lensWidthNarrow : lensWidth) * (W / H);
           lensUniforms.uSizeY.value = (narrow ? lensHeightNarrow : lensHeight) * (W / H);
