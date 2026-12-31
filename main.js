@@ -2811,6 +2811,227 @@ function initMockupGrid() {
 // Case study page load sequence
 // =====================================================
 // =====================================================
+// Case study intro: the snapshot images fly in as folded paper
+// =====================================================
+// Each snapshot image is drawn in WebGL on a transparent canvas over the page for its flight: it enters from outside the screen
+// (top edge, then right edge, alternating), folded at a corner and turned, and relaxes to flat exactly over its place. At the end of
+// its flight the real <img> underneath is opened (instantly) and the card is dropped, so everything after (the mask exit) stays as it was.
+const SNAP_VERT = `
+  uniform vec2 uSize, uDir;
+  uniform float uBend;
+  varying vec2 vUv;
+  varying vec3 vNormalV;
+  vec2 curl(float v, float S, float amt) {
+    float b = clamp(amt, 0.0, 1.5);
+    float c = 0.55 * S * b;
+    float r = 0.175 * S;
+    float h = 0.5 * S - c;
+    if (v <= h) return vec2(v, 0.0);
+    float phi = (v - h) / r;
+    return vec2(h + r * sin(phi), r * (1.0 - cos(phi)));
+  }
+  vec3 deform(vec3 q) {
+    vec2 p = q.xy;
+    float S = abs(uDir.x) * uSize.x + abs(uDir.y) * uSize.y;
+    float v = dot(p, uDir);
+    vec2 cv = curl(v, S, uBend * 1.15);
+    return vec3(p + uDir * (cv.x - v), cv.y);
+  }
+  void main() {
+    vUv = uv;
+    float e = 0.004;
+    vec3 p0 = deform(position);
+    vec3 px = deform(position + vec3(uSize.x * e, 0.0, 0.0));
+    vec3 py = deform(position + vec3(0.0, uSize.y * e, 0.0));
+    vNormalV = normalize(normalMatrix * normalize(cross(px - p0, py - p0)));
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(p0, 1.0);
+  }
+`;
+const SNAP_FRAG = `
+  uniform sampler2D uTex;
+  uniform vec2 uSize;
+  uniform float uImg, uRadius;
+  varying vec2 vUv;
+  varying vec3 vNormalV;
+  vec2 cover(vec2 uv) {
+    float ca = uSize.x / uSize.y;
+    if (uImg > ca) uv.x = (uv.x - 0.5) * (ca / uImg) + 0.5;
+    else uv.y = (uv.y - 0.5) * (uImg / ca) + 0.5;
+    return uv;
+  }
+  void main() {
+    vec3 n = normalize(vNormalV);
+    if (!gl_FrontFacing) n = -n;
+    vec3 col = texture2D(uTex, cover(vUv)).rgb;
+    if (!gl_FrontFacing) col = mix(vec3(0.96), col, 0.1);
+    col *= 1.0 + 0.14 * (dot(n, normalize(vec3(0.0, 0.55, 0.83))) - 0.83);
+    vec2 q = abs((vUv - 0.5) * uSize) - (uSize * 0.5 - uRadius);
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
+    gl_FragColor = vec4(col, 1.0 - smoothstep(-0.75, 0.75, d));
+  }
+`;
+
+async function createSnapFlights(imgs) {
+  let THREE;
+  try {
+    THREE = await import("https://cdn.jsdelivr.net/npm/three@0.184.0/build/three.module.min.js");
+  } catch (e) {
+    return null;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.cssText = "position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:50;display:block";
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: "low-power" });
+  } catch (e) {
+    return null;
+  }
+  const W = Math.max(1, window.innerWidth);
+  const H = Math.max(1, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(W, H, false);
+  renderer.setClearColor(0x000000, 0);
+  renderer.autoClear = false;
+  const scene = new THREE.Scene();
+  const LENS = 30;
+  const camera = new THREE.PerspectiveCamera(LENS, W / H, 10, 20000);
+  const dist = H / 2 / Math.tan((LENS * Math.PI) / 360);
+  camera.position.set(0, 0, dist);
+  camera.far = dist * 6;
+  camera.lookAt(0, 0, 0);
+  camera.updateProjectionMatrix();
+  document.body.appendChild(canvas);
+
+  // textures need a copy of each picture fetched with CORS (the page's own <img> is not, so it would taint WebGL); one that fails to
+  // arrive in time simply falls back to the plain mask reveal
+  const loadCors = (img) =>
+    new Promise((res) => {
+      const url = img.currentSrc || img.src;
+      if (!url) return res(null);
+      const copy = new Image();
+      copy.crossOrigin = "anonymous";
+      const t = setTimeout(() => res(null), 3000);
+      copy.onload = () => { clearTimeout(t); res(copy); };
+      copy.onerror = () => { clearTimeout(t); res(null); };
+      copy.src = url;
+    });
+  const copies = await Promise.all(imgs.map(loadCors));
+
+  const cards = imgs.map((img, i) => {
+    const pic = copies[i];
+    if (!pic) return null;
+    const r = img.getBoundingClientRect();
+    if (r.width < 2) return null;
+    const tex = new THREE.Texture(pic);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    tex.needsUpdate = true;
+    const w = Math.round(r.width);
+    const h = Math.round(r.height);
+    const radius = parseFloat(getComputedStyle(img).borderTopLeftRadius) || 0;
+    const mat = new THREE.ShaderMaterial({
+      vertexShader: SNAP_VERT,
+      fragmentShader: SNAP_FRAG,
+      side: THREE.DoubleSide,
+      transparent: true,
+      uniforms: {
+        uTex: { value: tex },
+        uSize: { value: new THREE.Vector2(w, h) },
+        uImg: { value: pic.naturalWidth / pic.naturalHeight },
+        uRadius: { value: radius },
+        uDir: { value: new THREE.Vector2(0.55, -0.83).normalize() },
+        uBend: { value: 0 },
+      },
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 40, 40), mat);
+    mesh.frustumCulled = false;
+    mesh.visible = false;
+    mesh.renderOrder = i;
+    scene.add(mesh);
+    return {
+      mesh, mat, tex, w, h,
+      cx: r.left + r.width / 2 - W / 2,
+      cy: H / 2 - (r.top + r.height / 2),
+      from: i % 2 === 0 ? "top" : "right", // alternating: the first from the top edge, the next from the right edge, and so on
+      state: { p: 0 },
+    };
+  });
+
+  const clamp01 = (x) => Math.max(0, Math.min(1, x));
+  const draw = () => {
+    const live = cards.filter((c) => c && c.mesh.visible);
+    renderer.clear();
+    live.forEach((c) => {
+      cards.forEach((o) => { if (o) o.mesh.userData.v = o.mesh.visible; });
+      cards.forEach((o) => { if (o) o.mesh.visible = o === c; });
+      renderer.clearDepth();
+      renderer.render(scene, camera);
+      cards.forEach((o) => { if (o) o.mesh.visible = o.mesh.userData.v; });
+    });
+  };
+  const place = (c) => {
+    const p = c.state.p;
+    if (p <= 0 || p >= 1) { c.mesh.visible = false; return; }
+    c.mesh.visible = true;
+    const e = 1 - Math.pow(1 - p, 3.2);
+    const q = clamp01(p / 0.85);
+    const eq = 1 - Math.pow(1 - q, 2.4);
+    let x0, y0, roll, twirl;
+    if (c.from === "top") {
+      x0 = c.cx - c.w * 0.25; // a little to the left, so it swings across as it drops
+      y0 = H / 2 + c.h * 0.9; // wholly above the top edge
+      roll = 0.7;
+      twirl = 0.6;
+    } else {
+      x0 = W / 2 + c.w * 0.7; // wholly beyond the right edge
+      y0 = c.cy - Math.min(c.h * 0.5, H * 0.12);
+      roll = -0.7;
+      twirl = -0.6;
+    }
+    // a gently bowed path: the cross-axis lags behind the main one, so it curves in rather than running in a straight line
+    const ex = c.from === "top" ? 1 - Math.pow(1 - p, 2.2) : e;
+    const ey = c.from === "top" ? e : 1 - Math.pow(1 - p, 2.2);
+    c.mesh.position.set(x0 + (c.cx - x0) * ex, y0 + (c.cy - y0) * ey, 0);
+    c.mesh.rotation.set(0, twirl * (1 - eq), roll * (1 - eq));
+    c.mat.uniforms.uBend.value = 1.0 * Math.pow(1 - clamp01(p / 0.95), 1.3);
+    c.mat.uniforms.uDir.value.set(c.from === "top" ? 0.55 : -0.55, -0.83).normalize();
+  };
+  const tick = () => {
+    cards.forEach((c) => c && place(c));
+    draw();
+  };
+  gsap.ticker.add(tick);
+
+  let destroyed = false;
+  return {
+    has: (i) => !!cards[i],
+    // adds image i's flight to a timeline at time `at`; its real image opens the moment the card lands
+    add(tl, i, at, dur, open) {
+      const c = cards[i];
+      tl.to(c.state, { p: 1, duration: dur, ease: "none" }, at);
+      tl.set(imgs[i], { clipPath: open }, at + dur);
+    },
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      gsap.ticker.remove(tick);
+      cards.forEach((c) => {
+        if (!c) return;
+        scene.remove(c.mesh);
+        c.mesh.geometry.dispose();
+        c.mat.dispose();
+        c.tex.dispose();
+      });
+      renderer.dispose();
+      canvas.remove();
+    },
+  };
+}
+
+// =====================================================
 // Case study page load sequence
 // =====================================================
 async function initCaseStudyIntro() {
@@ -2830,7 +3051,8 @@ async function initCaseStudyIntro() {
     titleFrom: 130,           // where letters start, in % of their height (above 100 so the mask hides them fully)
     bottomPad: 32,            // px between the big title and the bottom of the screen
     snapStep: 0.2,            // delay between one snapshot image and the next
-    snapReveal: 0.4,          // how long each snapshot takes to open
+    snapReveal: 0.4,          // how long each snapshot takes to open (plain mask fallback)
+    snapFly: 0.75,            // how long each snapshot's folded flight takes
     snapHold: 0.1,            // pause once step 1 is done, before step 2 starts
     snapExit: 0.5,            // how long each snapshot takes to close
     step2Share: 0.7,          // share of the upward travel done in step 2 (the rest happens in step 3)
@@ -2868,6 +3090,7 @@ async function initCaseStudyIntro() {
   ];
   const getLenis = () => (typeof lenis !== "undefined" && lenis ? lenis : null);
   let metaTl = null;
+  let flights = null; // the folded WebGL flights of the snapshot images (null = plain mask reveal)
 
   // ---- keep ScrollTrigger measuring the real layout, not the pushed-down intro state ----
   let savedY = [];
@@ -2923,6 +3146,7 @@ async function initCaseStudyIntro() {
     ScrollTrigger.removeEventListener("refreshInit", beforeRefresh);
     ScrollTrigger.removeEventListener("refresh", afterRefresh);
     if (metaTl) metaTl.progress(1);
+    if (flights) { flights.destroy(); flights = null; }
     root.dataset.caseState = "done";
     gsap.set(stack, { clearProps: "transform" });
     if (title) gsap.set(title, { clearProps: "transform,transformOrigin,visibility" });
@@ -2961,7 +3185,17 @@ async function initCaseStudyIntro() {
     const textW = range.getBoundingClientRect().width || tr.width;
     const maxScale = (innerWidth - tr.left * 2) / textW;
     const S = Math.max(1, Math.min(cfg.titleScale, maxScale));
-    let Y0 = Math.max(0, innerHeight - cfg.bottomPad - tr.bottom);
+    // anchor the letters themselves to the bottom: the title box has empty space under the baseline (line height, descender room),
+    // so measure where the baseline really is. Titles with descenders (g, j, p, q, y) keep their room so nothing is cut off.
+    const probe = document.createElement("span");
+    probe.style.cssText = "display:inline-block;width:0;height:0;vertical-align:baseline";
+    title.appendChild(probe);
+    const baseGap = Math.max(0, tr.bottom - probe.getBoundingClientRect().bottom);
+    probe.remove();
+    const fontPx = parseFloat(getComputedStyle(title).fontSize) || 0;
+    const descent = /[gjpqyQ,;()]/.test(title.textContent) ? fontPx * 0.2 : 0;
+    const inkGap = Math.max(0, baseGap - descent); // empty space under the letters, at the title's unscaled size
+    let Y0 = Math.max(0, innerHeight - cfg.bottomPad + S * inkGap - tr.bottom);
 
     const heroFrom =
       cfg.heroAnchor === "center" ? "inset(50% 0% 50% 0%)" :
@@ -2984,11 +3218,13 @@ async function initCaseStudyIntro() {
     // the layout can still shift after the first measurement (fonts, images, a resized window),
     // so wait two frames and correct the push-down against what is really on screen
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const gap = innerHeight - cfg.bottomPad - title.getBoundingClientRect().bottom;
+    const gap = innerHeight - cfg.bottomPad + S * inkGap - title.getBoundingClientRect().bottom;
     if (Math.abs(gap) > 1) {
       Y0 = Math.max(0, Y0 + gap);
       gsap.set(stack, { y: Y0 });
     }
+
+    if (snapImages.length) flights = await createSnapFlights(snapImages).catch(() => null);
 
     // the details reveal as a sequence: project type, then role, then year, then agency
     metaTl = gsap.timeline({ paused: true });
@@ -3015,11 +3251,12 @@ async function initCaseStudyIntro() {
 
     // step 1: the snapshots and the big title start together
     snapImages.forEach((img, i) => {
-      tl.to(img, { clipPath: open, duration: cfg.snapReveal, ease: "expo.out" }, i * cfg.snapStep);
+      if (flights && flights.has(i)) flights.add(tl, i, i * cfg.snapStep, cfg.snapFly, open);
+      else tl.to(img, { clipPath: open, duration: cfg.snapReveal, ease: "expo.out" }, i * cfg.snapStep);
     });
     tl.to(titleChars, { yPercent: 0, duration: cfg.titleDur, ease: "power4.out", stagger: cfg.titleStagger }, 0);
 
-    const snapEnd = snapImages.length ? (snapImages.length - 1) * cfg.snapStep + cfg.snapReveal : 0;
+    const snapEnd = snapImages.length ? (snapImages.length - 1) * cfg.snapStep + (flights ? cfg.snapFly : cfg.snapReveal) : 0;
     const titleEnd = cfg.titleDur + cfg.titleStagger * Math.max(0, titleChars.length - 1);
     const tExit = Math.max(snapEnd, titleEnd) + cfg.snapHold;
 
