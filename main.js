@@ -3213,8 +3213,8 @@ async function initAboutCards() {
   const WIDE_START = 0.92; // wide screens: the first card starts when the gallery's top is this far down the screen (1 = bottom edge)...
   const WIDE_END = 0.22; // ...and the last has landed when it reaches this height
   const WIDE_DELAY = 0.3; // wide screens: the outer two cards start this share of the scroll distance after the middle one, and all three land together
-  const STACK_START = 0.72; // stacked: each card starts when its own top is this far down the screen...
-  const STACK_END = 0.16; // ...and has landed when its top reaches this height
+  const STACK_START = 0.92; // stacked: each card starts when its own top is this far down the screen...
+  const STACK_END = 0.2; // ...and has landed when its top reaches this height
   const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
   const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
@@ -3543,14 +3543,14 @@ async function initAboutCards() {
       const e = ease3(p);
       const q = clamp01(p / SETTLE);
       const eq = 1 - Math.pow(1 - q, 2.2);
-      // a soft L-shaped path with an S in it (a smooth cubic Bezier): it enters just outside the left edge, drops down, sweeps right across
-      // the middle of the move, then settles down and slightly forward into its place
+      // an L-shaped path, rounded off (a smooth cubic Bezier): it enters just outside the left edge, drops almost straight down, turns
+      // a soft corner near the height of its place, then glides to the right into position
       const x0 = -CW / 2 - cr.left - w * 0.55;
-      const y0 = cy + Math.min(h * 1.5, CH * 0.4);
-      const x1 = x0 + (cx - x0) * 0.08;
-      const y1 = cy + h * 0.5;
-      const x2 = cx - w * 0.28;
-      const y2 = cy + h * 0.26;
+      const y0 = cy + Math.min(h * 1.7, CH * 0.45);
+      const x1 = x0 + (cx - x0) * 0.02;
+      const y1 = cy + h * 0.3;
+      const x2 = cx - w * 0.5;
+      const y2 = cy + h * 0.04;
       const t = e;
       const mt = 1 - t;
       const b0 = mt * mt * mt;
