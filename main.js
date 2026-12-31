@@ -3513,6 +3513,70 @@ function initFooterContacts() {
   footerIO.observe(rows[0].closest(".menu_socials") || rows[0]);
 }
 
+// Footer wordmark: same build as the homepage mark. Every letter sits in its own mask and rises when the footer comes into view,
+// then the O shrinks away while the superscript © grows in (same sizes and easing as home-v3.js). The pieces stay together, no edge split.
+let footerMarkIO = null;
+let footerMarkCtx = null;
+function initFooterWordmark() {
+  if (footerMarkCtx) { footerMarkCtx.revert(); footerMarkCtx = null; }
+  if (footerMarkIO) { footerMarkIO.disconnect(); footerMarkIO = null; }
+  const el = document.querySelector("section.footer .footer-wordmark");
+  if (!el || el.hasAttribute("data-fm-ready")) return;
+  const raw = (el.textContent || "").trim();
+  const i = raw.indexOf("\u00a9");
+  if (i < 0) return;
+  const stem = raw.slice(0, i);
+  const rest = raw.slice(i + 1);
+  el.textContent = "";
+  const mk = (cls, txt, parent) => {
+    const n = document.createElement("span");
+    n.className = cls;
+    if (txt != null) n.textContent = txt;
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const letters = [];
+  const add = (txt, parent) => {
+    for (const ch of txt) letters.push(mk("", ch, mk("fm__ch", null, parent)));
+  };
+  add(stem, el);
+  const oWrap = mk("fm__o", null, el);
+  const oI = mk("", "O", mk("fm__ch", null, oWrap));
+  const cWrap = mk("fm__c", null, el);
+  mk("", "\u00a9", cWrap);
+  add(rest, el);
+  el.setAttribute("data-fm-ready", "");
+  const rises = letters.concat([oI]);
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finalState = () => {
+    gsap.set(rises, { yPercent: 0 });
+    gsap.set(oWrap, { width: 0, autoAlpha: 0 });
+    gsap.set(cWrap, { width: "auto", autoAlpha: 1, scale: 1 });
+  };
+  if (reduced) { finalState(); return; }
+  const cGap = () => -0.22 * (parseFloat(getComputedStyle(cWrap).fontSize) || 0);
+  footerMarkCtx = gsap.context(() => {
+    gsap.set(rises, { yPercent: 115 });
+    gsap.set(cWrap, { autoAlpha: 0, scale: 0.3, marginLeft: 0 });
+  });
+  const play = () => {
+    if (footerMarkIO) { footerMarkIO.disconnect(); footerMarkIO = null; }
+    if (!footerMarkCtx) return;
+    footerMarkCtx.add(() => {
+      gsap.to(rises, { yPercent: 0, duration: 0.7, ease: "expo.out", stagger: 0.045, delay: 0.1 });
+      const tl = gsap.timeline({ delay: 0.95 }); // the O turns into the © once the letters are up
+      tl.to(oI.parentNode, { scale: 0.3, autoAlpha: 0, duration: 0.3, ease: "expo.out" }, 0)
+        .to(oWrap, { width: 0, duration: 0.4, ease: "expo.out" }, 0)
+        .to(cWrap, { width: "auto", marginLeft: cGap(), duration: 0.4, ease: "expo.out", clearProps: "marginLeft" }, 0)
+        .to(cWrap, { scale: 1, autoAlpha: 1, duration: 0.35, ease: "expo.out" }, 0.06);
+    });
+  };
+  footerMarkIO = new IntersectionObserver((entries) => {
+    if (entries.some((e) => e.isIntersecting)) play();
+  }, { threshold: 0.4 });
+  footerMarkIO.observe(el);
+}
+
 function initAll() {
   [
     initCaseStudyIntro,
@@ -3533,6 +3597,7 @@ function initAll() {
     initProjectsGrid,
     initAboutCards,
     initFooterContacts,
+    initFooterWordmark,
   ].forEach((fn) => {
     try {
       const result = fn();
