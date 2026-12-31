@@ -654,3 +654,12 @@ nav.navigation[data-navigation-status="active"], nav.navigation[data-menu-busy] 
 html:has([data-v2-title]):not(.v2-ready) section.home-header { visibility: hidden; animation: v2-ready-fallback 0s 14s forwards; }
 html:has([data-v2-title]) [data-glass-intro]:not([data-glass-carousel="canvas"]) { visibility: hidden; animation: v2-ready-fallback 0s 16s forwards; }
 @keyframes v2-ready-fallback { to { visibility: visible; } }
+
+/* Projects page: cards stay hidden until main.js takes over (it sets data-pi-ready); the animation is only a failsafe if the script never runs */
+.projects-projects_container .w-dyn-item:not([data-pi-ready]) {
+  clip-path: inset(100% 0% 0% 0%);
+  animation: pi-failsafe 0s 3.5s forwards;
+}
+@keyframes pi-failsafe {
+  to { clip-path: inset(0% 0% 0% 0%); }
+}

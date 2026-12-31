@@ -3139,6 +3139,64 @@ function initMediaText() {
 }
 
 
+// =====================================================
+// Projects page: the CMS grid reveals row by row
+// =====================================================
+// Each project card opens through a mask rising from its bottom edge (the same masked, no-fade language as the rest of the site) while
+// it slides up a little and its picture settles from a slight zoom. Cards that enter together (one row) follow each other left to right.
+// Fast on purpose: about 0.9s per card, 0.09s between neighbours. Cards below the fold play as they scroll into view.
+let projectsGridMM = null;
+
+function initProjectsGrid() {
+  if (projectsGridMM) projectsGridMM.revert();
+  const items = gsap.utils.toArray(".projects-projects_container .w-dyn-item");
+  if (!items.length) return;
+  gsap.registerPlugin(ScrollTrigger);
+
+  // ================= SETTINGS =================
+  const CFG = { duration: 0.9, ease: "expo.out", rise: 48, zoom: 1.14, stagger: 0.09, delay: 0.2, start: "top 94%" };
+  // ============================================
+
+  const open = "inset(0% 0% 0% 0%)";
+  const mm = (projectsGridMM = gsap.matchMedia());
+  mm.add(
+    { motion: "(prefers-reduced-motion: no-preference)" },
+    (context) => {
+      if (!context.conditions.motion) {
+        items.forEach((el) => el.setAttribute("data-pi-ready", ""));
+        return;
+      }
+      items.forEach((el) => {
+        gsap.set(el, { clipPath: "inset(100% 0% 0% 0%)", y: CFG.rise });
+        gsap.set(el.querySelectorAll("img, video"), { scale: CFG.zoom, transformOrigin: "50% 100%" });
+        el.setAttribute("data-pi-ready", ""); // from here the inline state hides it (the stylesheet's pre-hide steps aside)
+      });
+      ScrollTrigger.batch(items, {
+        start: CFG.start,
+        once: true,
+        interval: 0.12,
+        onEnter: (batch) => {
+          batch.sort((a, b) => {
+            const ra = a.getBoundingClientRect();
+            const rb = b.getBoundingClientRect();
+            return Math.abs(ra.top - rb.top) > 20 ? ra.top - rb.top : ra.left - rb.left;
+          });
+          gsap.to(batch, { clipPath: open, y: 0, duration: CFG.duration, ease: CFG.ease, stagger: CFG.stagger, delay: CFG.delay, clearProps: "clipPath,transform" });
+          batch.forEach((el, i) => {
+            gsap.to(el.querySelectorAll("img, video"), { scale: 1, duration: CFG.duration + 0.4, ease: "expo.out", delay: CFG.delay + i * CFG.stagger, clearProps: "transform" });
+          });
+        },
+      });
+      return () => {
+        items.forEach((el) => {
+          gsap.set(el, { clearProps: "clipPath,transform" });
+          el.setAttribute("data-pi-ready", "");
+        });
+      };
+    }
+  );
+}
+
 function initAll() {
   [
     initCaseStudyIntro,
@@ -3156,6 +3214,7 @@ function initAll() {
     initShowreel,
     initBrandReveal,
     initMockupGrid,
+    initProjectsGrid,
     initAboutCards,
   ].forEach((fn) => {
     try {
