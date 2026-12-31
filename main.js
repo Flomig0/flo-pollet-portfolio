@@ -3213,8 +3213,8 @@ async function initAboutCards() {
   const WIDE_START = 0.92; // wide screens: the first card starts when the gallery's top is this far down the screen (1 = bottom edge)...
   const WIDE_END = 0.22; // ...and the last has landed when it reaches this height
   const WIDE_DELAY = 0.3; // wide screens: the outer two cards start this share of the scroll distance after the middle one, and all three land together
-  const STACK_START = 0.92; // stacked: each card starts when its own top is this far down the screen...
-  const STACK_END = 0.2; // ...and has landed when its top reaches this height
+  const STACK_START = 0.8; // stacked: each card starts when its own top is this far down the screen...
+  const STACK_END = 0.12; // ...and has landed when its top reaches this height
   const ROLL = 1.25; // radians the card is rolled over at the start (bottom edge leading); the sign follows the side it comes from
   const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
@@ -3557,8 +3557,16 @@ async function initAboutCards() {
       const b1 = 3 * mt * mt * t;
       const b2 = 3 * mt * t * t;
       const b3 = t * t * t;
-      c.mesh.position.set(b0 * x0 + b1 * x1 + b2 * x2 + b3 * cx, b0 * y0 + b1 * y1 + b2 * y2 + b3 * cy, 0);
-      if (hasMid && rank === 1) midE = e;
+      if (stacked) {
+        c.mesh.position.set(b0 * x0 + b1 * x1 + b2 * x2 + b3 * cx, b0 * y0 + b1 * y1 + b2 * y2 + b3 * cy, 0);
+      } else {
+        // wide screens: a true L, rounded: the drop is done early (fast ease), the sideways glide starts a little later and eases in and out
+        const ty = 1 - Math.pow(1 - p, 3.5);
+        const u = clamp01((p - 0.18) / 0.82);
+        const tx = u * u * (3 - 2 * u);
+        c.mesh.position.set(x0 + (cx - x0) * tx, y0 + (cy - y0) * ty, 0);
+      }
+      if (hasMid && rank === 1) midE = ease3(clamp01((p - 0.2) / 0.8)); // the outer cards hold together a moment, then part
       if (isOuter) {
         // the outer cards never fly: they sit in line, tucked together with no gap, and part as the middle card arrives
         c.mesh.position.set(cx, cy, 0);
