@@ -3219,7 +3219,8 @@ async function initAboutCards() {
   const TWIRL = 0.95; // radians of turn about a vertical axis on the way in (a partial swing, no full revolution)
   const SETTLE = 0.86; // the rotations are finished at this point of the card's travel, the last stretch is a calm glide
   const FOLD_START = 1.0; // corner fold at the start of the flight (0 flat, 1 turned right over), relaxing to 0
-  const STACK_FOLD = 1.1; // the middle card's starting fold when stacked (a little deeper than on wide screens)
+  const STACK_FOLD = 1.04; // the middle card's starting fold when stacked (a little deeper than on wide screens)
+  const WIDE_FOLD = 1.25; // wide screens: the starting fold, held until the sideways glide begins and then relaxed through it
   const START_UP = 0.4; // the card starts this share of the screen height above its place, so it comes in diagonally
   const BOW = 0.45; // how much the path bows (0 = straight diagonal, higher = wider swoop)
   const SMOOTH = 9; // how quickly the cards follow the scroll (per second; higher = tighter)
@@ -3232,7 +3233,7 @@ async function initAboutCards() {
     varying vec3 vNormalV;
 
     vec2 curl(float v, float S, float amt) {
-      float b = clamp(amt, 0.0, 1.2);
+      float b = clamp(amt, 0.0, 1.5);
       float c = 0.55 * S * b;
       float r = 0.175 * S;
       float h = 0.5 * S - c;
@@ -3551,6 +3552,7 @@ async function initAboutCards() {
       const y1 = cy + h * 0.3;
       const x2 = cx - w * 0.5;
       const y2 = cy + h * 0.04;
+      let wideFold = 0;
       const t = e;
       const mt = 1 - t;
       const b0 = mt * mt * mt;
@@ -3565,6 +3567,7 @@ async function initAboutCards() {
         const u = clamp01((p - 0.18) / 0.82);
         const tx = u * u * (3 - 2 * u);
         c.mesh.position.set(x0 + (cx - x0) * tx, y0 + (cy - y0) * ty, 0);
+        wideFold = WIDE_FOLD * Math.pow(1 - tx, 0.85);
       }
       if (hasMid && rank === 1) midE = ease3(clamp01((p - 0.2) / 0.8)); // the outer cards hold together a moment, then part
       if (isOuter) {
@@ -3572,15 +3575,15 @@ async function initAboutCards() {
         c.mesh.position.set(cx, cy, 0);
         if (stacked) {
           // stacked: the bottom card starts up against the top one and drops down
-          if (rank === 2) c.mesh.position.y += (rects[order[2]].top - rects[order[0]].bottom) * (1 - midE);
+          if (rank === 2) c.mesh.position.y += (rects[order[2]].top - rects[order[0]].bottom - (rects[order[1]].top - rects[order[0]].bottom)) * (1 - midE); // keeps the normal gap between them
         } else {
           // side by side: both close in on the centre and slide apart (later in the scroll than the middle card starts, landing together)
-          const gap = rects[order[2]].left - rects[order[0]].right;
+          const gap = rects[order[2]].left - rects[order[0]].right - (rects[order[1]].left - rects[order[0]].right); // closes up to the normal gap
           c.mesh.position.x += (rank === 0 ? 1 : -1) * (gap / 2) * (1 - e);
         }
       }
       c.mesh.rotation.set(0, isOuter ? 0 : -from * TWIRL * (1 - eq), isOuter ? 0 : (stacked ? from : -from) * ROLL * (1 - ease3(q)));
-      c.mat.uniforms.uBend.value = isOuter ? 0 : (stacked ? STACK_FOLD : FOLD_START) * Math.pow(1 - clamp01(p / 0.94), 1.2);
+      c.mat.uniforms.uBend.value = isOuter ? 0 : (stacked ? STACK_FOLD * Math.pow(1 - clamp01(p / 0.94), 1.2) : wideFold);
       c.mat.uniforms.uDir.value.set(from < 0 ? 0.55 : -0.55, -0.83).normalize();
       // the picture drifts a little with the page, like the parallax of the flat tiles
       const par = clamp01((vh - r.top) / (vh + r.height));
