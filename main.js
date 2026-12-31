@@ -2918,20 +2918,16 @@ async function createSnapFlights(imgs) {
     });
   const copies = await Promise.all(imgs.map(loadCors));
 
+  // one card per picture; its size and place are measured at the moment its flight starts (the layout may still have been settling)
   const cards = imgs.map((img, i) => {
     const pic = copies[i];
     if (!pic) return null;
-    const r = img.getBoundingClientRect();
-    if (r.width < 2) return null;
     const tex = new THREE.Texture(pic);
     tex.colorSpace = THREE.NoColorSpace;
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
     tex.needsUpdate = true;
-    const w = Math.round(r.width);
-    const h = Math.round(r.height);
-    const radius = parseFloat(getComputedStyle(img).borderTopLeftRadius) || 0;
     const mat = new THREE.ShaderMaterial({
       vertexShader: SNAP_VERT,
       fragmentShader: SNAP_FRAG,
@@ -2939,22 +2935,20 @@ async function createSnapFlights(imgs) {
       transparent: true,
       uniforms: {
         uTex: { value: tex },
-        uSize: { value: new THREE.Vector2(w, h) },
+        uSize: { value: new THREE.Vector2(100, 100) },
         uImg: { value: pic.naturalWidth / pic.naturalHeight },
-        uRadius: { value: radius },
+        uRadius: { value: 0 },
         uDir: { value: new THREE.Vector2(0.55, -0.83).normalize() },
         uBend: { value: 0 },
       },
     });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 40, 40), mat);
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(100, 100, 40, 40), mat);
     mesh.frustumCulled = false;
     mesh.visible = false;
     mesh.renderOrder = i;
     scene.add(mesh);
     return {
-      mesh, mat, tex, w, h,
-      cx: r.left + r.width / 2 - W / 2,
-      cy: H / 2 - (r.top + r.height / 2),
+      mesh, mat, tex, w: 0, h: 0, cx: 0, cy: 0,
       from: i % 2 === 0 ? "top" : "right", // alternating: the first from the top edge, the next from the right edge, and so on
       state: { p: 0 },
     };
@@ -2974,7 +2968,7 @@ async function createSnapFlights(imgs) {
   };
   const place = (c) => {
     const p = c.state.p;
-    if (p <= 0 || p >= 1) { c.mesh.visible = false; return; }
+    if (p <= 0 || p >= 1 || !c.w) { c.mesh.visible = false; return; }
     c.mesh.visible = true;
     const e = 1 - Math.pow(1 - p, 3.2);
     const q = clamp01(p / 0.85);
@@ -3008,11 +3002,28 @@ async function createSnapFlights(imgs) {
   let destroyed = false;
   return {
     has: (i) => !!cards[i],
-    // adds image i's flight to a timeline at time `at`; its real image opens the moment the card lands
-    add(tl, i, at, dur, open) {
+    // starts image i's flight now; its real image opens the moment the card lands
+    start(i, dur, open) {
       const c = cards[i];
-      tl.to(c.state, { p: 1, duration: dur, ease: "none" }, at);
-      tl.set(imgs[i], { clipPath: open }, at + dur);
+      const img = imgs[i];
+      const r = img.getBoundingClientRect();
+      c.w = Math.round(r.width);
+      c.h = Math.round(r.height);
+      c.cx = r.left + r.width / 2 - W / 2;
+      c.cy = H / 2 - (r.top + r.height / 2);
+      c.mesh.geometry.dispose();
+      c.mesh.geometry = new THREE.PlaneGeometry(c.w, c.h, 40, 40);
+      c.mat.uniforms.uSize.value.set(c.w, c.h);
+      c.mat.uniforms.uRadius.value = parseFloat(getComputedStyle(img).borderTopLeftRadius) || 0;
+      gsap.to(c.state, {
+        p: 1,
+        duration: dur,
+        ease: "none",
+        onComplete: () => {
+          gsap.set(img, { clipPath: open });
+          c.mesh.visible = false;
+        },
+      });
     },
     destroy() {
       if (destroyed) return;
@@ -3090,7 +3101,13 @@ async function initCaseStudyIntro() {
   ];
   const getLenis = () => (typeof lenis !== "undefined" && lenis ? lenis : null);
   let metaTl = null;
-  let flights = null; // the folded WebGL flights of the snapshot images (null = plain mask reveal)
+  let flights = null; // the folded WebGL flights of the snapshot images (null until ready; a card that is not ready uses the plain mask reveal)
+  let finished = false;
+  if (snapImages.length && title && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    createSnapFlights(snapImages)
+      .then((f) => { if (finished || !f) { if (f) f.destroy(); return; } flights = f; })
+      .catch(() => {});
+  }
 
   // ---- keep ScrollTrigger measuring the real layout, not the pushed-down intro state ----
   let savedY = [];
@@ -3146,6 +3163,7 @@ async function initCaseStudyIntro() {
     ScrollTrigger.removeEventListener("refreshInit", beforeRefresh);
     ScrollTrigger.removeEventListener("refresh", afterRefresh);
     if (metaTl) metaTl.progress(1);
+    finished = true;
     if (flights) { flights.destroy(); flights = null; }
     root.dataset.caseState = "done";
     gsap.set(stack, { clearProps: "transform" });
@@ -3224,8 +3242,6 @@ async function initCaseStudyIntro() {
       gsap.set(stack, { y: Y0 });
     }
 
-    if (snapImages.length) flights = await createSnapFlights(snapImages).catch(() => null);
-
     // the details reveal as a sequence: project type, then role, then year, then agency
     metaTl = gsap.timeline({ paused: true });
     metaChars.forEach((chars, i) => {
@@ -3251,12 +3267,15 @@ async function initCaseStudyIntro() {
 
     // step 1: the snapshots and the big title start together
     snapImages.forEach((img, i) => {
-      if (flights && flights.has(i)) flights.add(tl, i, i * cfg.snapStep, cfg.snapFly, open);
-      else tl.to(img, { clipPath: open, duration: cfg.snapReveal, ease: "expo.out" }, i * cfg.snapStep);
+      // decided at the moment each image is due: a ready card flies in, otherwise the plain mask reveal plays
+      tl.call(() => {
+        if (flights && flights.has(i)) flights.start(i, cfg.snapFly, open);
+        else gsap.to(img, { clipPath: open, duration: cfg.snapReveal, ease: "expo.out" });
+      }, null, i * cfg.snapStep);
     });
     tl.to(titleChars, { yPercent: 0, duration: cfg.titleDur, ease: "power4.out", stagger: cfg.titleStagger }, 0);
 
-    const snapEnd = snapImages.length ? (snapImages.length - 1) * cfg.snapStep + (flights ? cfg.snapFly : cfg.snapReveal) : 0;
+    const snapEnd = snapImages.length ? (snapImages.length - 1) * cfg.snapStep + cfg.snapFly : 0;
     const titleEnd = cfg.titleDur + cfg.titleStagger * Math.max(0, titleChars.length - 1);
     const tExit = Math.max(snapEnd, titleEnd) + cfg.snapHold;
 
